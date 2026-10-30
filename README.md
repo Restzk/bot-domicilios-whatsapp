@@ -8,13 +8,29 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 ## Qué hace
 
 - 🛒 Conversación guiada: menú → cantidades → nombre → zona → dirección → pago → confirmación.
+- 📝 Notas para la cocina ("sin cebolla") antes de confirmar.
+- 📍 Acepta la ubicación que manda el cliente con el clip de WhatsApp; el dueño la recibe como link de Google Maps.
+- 🚫 Productos agotados: el dueño los quita y los vuelve a poner desde WhatsApp, sin tocar código.
 - 🕐 Respeta el horario de cada negocio (también horarios que pasan de medianoche).
 - 💳 **Link de pago Wompi** con firma de integridad y vencimiento: el valor no se puede alterar y el pedido
   solo se despacha cuando Wompi confirma el pago por webhook firmado. Si el monto no coincide, queda en revisión.
 - 🧾 Transferencias: el cliente manda la captura, el bot se la reenvía al dueño, y el dueño confirma
   con `pagado 12` solo después de verla en su banco (una captura sola nunca confirma un pago).
-- 🔧 **Panel del dueño por WhatsApp**: `pedidos`, `pagado 12`, `rechazar 12`, `pausa`, `reanudar`, `ayuda`.
-- 🛵 Aviso inmediato al dueño de cada pedido nuevo, pago confirmado o alerta.
+- 🔧 **Panel del dueño por WhatsApp**:
+
+  | Comando | Qué hace |
+  |---|---|
+  | `pedidos` | lo que hay por atender |
+  | `pagado 12` / `rechazar 12` | confirmar o rechazar el pago del pedido 12 (se avisa al cliente) |
+  | `salio 12` | avisar al cliente que su pedido va en camino |
+  | `cancelar 12` | cancelar el pedido y avisar al cliente (si ya pagó, recuerda devolver el dinero) |
+  | `agotado 3` / `disponible 3` | quitar o volver a poner el producto 3 del menú |
+  | `menu` | ver el menú como lo ven los clientes |
+  | `resumen` | ventas de hoy, lo más vendido y pagos pendientes (`resumen semana`, `resumen mes`) |
+  | `pausa` / `reanudar` | dejar de tomar pedidos nuevos / volver a tomarlos |
+  | `ayuda` | la lista de comandos |
+- 🛵 Aviso inmediato al dueño de cada pedido nuevo, pago confirmado o alerta (con plantilla de Meta como
+  respaldo para que el aviso llegue aunque el dueño no haya escrito en 24 horas).
 
 ## Seguridad
 
@@ -34,7 +50,7 @@ bot/
   config.py            negocios: menú, horario, zonas, pagos
   calculos.py          dinero y carrito
   horario.py           ¿está abierto? mensaje de cerrado
-  db.py                base de datos: pedidos, sesiones, mensajes, pausas
+  db.py                base de datos: pedidos, sesiones, mensajes, pausas, agotados
   pagos.py             métodos de pago, link de Wompi, webhook
   textos.py            todos los mensajes al cliente
   notificaciones.py    avisos al dueño (consola + WhatsApp)
@@ -48,7 +64,8 @@ tests/                 pruebas automáticas (tests/__init__.py pone llaves de pr
 
 ```
 pip install -r requirements.txt
-python simulador.py                              probar la conversación (con "!" hablas como el dueño: !pedidos)
+python simulador.py                              probar la conversación (con "!" hablas como el dueño: !pedidos;
+                                                 con "@4.6097,-74.0817" mandas una ubicación)
 python simulador.py --hora "2026-10-23 19:00"    probar con otra hora
 python -m unittest discover -s tests -t .        correr las pruebas
 python app.py                                    servidor local (puerto 5000)
@@ -69,11 +86,27 @@ Copia `.env.example` como `.env` y llénalo (en el hosting se ponen como variabl
 | `DONMARIO_PHONE_ID` | id del número de WhatsApp del negocio |
 | `DONMARIO_DUENO_TEL` | WhatsApp del dueño con indicativo, p. ej. `573001234567` (recibe avisos y puede usar los comandos) |
 | `DONMARIO_WOMPI_PUBLIC` / `_INTEGRITY` / `_EVENTS` | llaves de Wompi del negocio |
+| `DONMARIO_PLANTILLA_AVISO` | nombre de la plantilla aprobada para avisos al dueño (ver abajo) |
 
 URL de eventos en el panel de Wompi: `https://TU-DOMINIO/webhook-pagos/don-mario`
 
-**Regla de 24 horas de Meta:** el bot solo puede escribirle al dueño si el dueño le escribió en las últimas
-24 horas. Que el dueño mande `pedidos` al abrir cada día y así recibe todos los avisos de la jornada.
+## Plantilla de aviso al dueño (regla de 24 horas)
+
+Meta solo deja mandar mensajes normales a quien le escribió al bot en las últimas 24 horas. Si el dueño
+no ha escrito, el aviso de "nuevo pedido" no llegaría. Para que nunca se pierda, el bot usa una
+**plantilla aprobada** como respaldo. Créala una vez por negocio en WhatsApp Manager → Plantillas:
+
+- **Nombre:** `aviso_pedido` (y pon ese nombre en `DONMARIO_PLANTILLA_AVISO`)
+- **Categoría:** Utilidad · **Idioma:** Español (`es`)
+- **Cuerpo:**
+  ```
+  Tienes un aviso en tu bot de pedidos: {{1}}. Escribe *pedidos* para ver el detalle.
+  ```
+- **Ejemplo para {{1}}:** `Nuevo pedido #12 de Ana por $59.000 (Efectivo)`
+
+Cada plantilla enviada tiene un costo pequeño que cobra Meta; solo se usa cuando el mensaje normal falla.
+Igual conviene que el dueño escriba `pedidos` al abrir cada día: así los avisos van como mensajes
+normales (gratis) y con el detalle completo.
 
 Antes de producción, haz un pago de prueba en el **sandbox de Wompi** (llaves `pub_test_` / `test_`):
 el link lleva `expiration-time` y la firma de integridad lo incluye.

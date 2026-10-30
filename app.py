@@ -49,6 +49,11 @@ def procesar_mensaje(phone_id, negocio_id, msg):
         respuesta = flujo.handle_message(negocio_id, msg["from"], msg["text"]["body"])
     elif msg["type"] == "image":
         respuesta = flujo.recibir_comprobante(negocio_id, msg["from"], msg["image"]["id"])
+    elif msg["type"] == "location":
+        lugar = msg["location"]
+        direccion = " ".join(x for x in (lugar.get("name"), lugar.get("address")) if x)
+        respuesta = flujo.recibir_ubicacion(negocio_id, msg["from"], lugar.get("latitude"),
+                                            lugar.get("longitude"), direccion)
     elif msg["type"] in ("reaction", "unsupported", "system"):
         return  # un 👍 a un mensaje no necesita respuesta
     else:

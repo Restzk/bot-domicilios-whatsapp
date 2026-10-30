@@ -3,7 +3,8 @@ SIMULADOR: conversa con el bot desde la terminal, sin WhatsApp ni cuenta de Meta
   python simulador.py
   python simulador.py --hora "2026-10-23 19:00"     (para probar horarios)
   python simulador.py --negocio don-mario
-Escribe un mensaje que empiece con "!" para hablar como el dueño: !pedidos, !pagado 3, !pausa ...
+Escribe un mensaje que empiece con "!" para hablar como el dueño: !pedidos, !pagado 3, !salio 3, !resumen ...
+Escribe "@4.6097,-74.0817" para mandar una ubicación como si fuera el clip de WhatsApp.
 """
 import sys
 from datetime import datetime
@@ -30,8 +31,12 @@ def main():
             texto = input("Cliente > ")
         except (EOFError, KeyboardInterrupt):
             break
+        if texto.startswith("@") and "," in texto:
+            lat, lon = texto[1:].split(",", 1)
+            print("\nBot >", flujo.recibir_ubicacion(negocio_id, "573001234567", lat.strip(), lon.strip()), "\n")
+            continue
         if texto.startswith("!"):
-            resultado = dueno.manejar(negocio_id, negocio, texto[1:])
+            resultado = dueno.manejar(negocio_id, negocio, texto[1:], ahora)
             if resultado is None:
                 print("\nBot (al dueño) > No es un comando. Escribe !ayuda\n")
                 continue
