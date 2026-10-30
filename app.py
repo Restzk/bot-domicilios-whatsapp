@@ -30,14 +30,14 @@ MAX_MENSAJES_POR_MINUTO = 20  # más que esto desde un número es spam o un bot
 
 def procesar_mensaje(phone_id, negocio_id, msg):
     negocio = config.NEGOCIOS[negocio_id]
-    telefono = msg["from"]
+    telefono, tipo = msg["from"], msg["type"]
     if not db.mensaje_nuevo(msg["id"], telefono):
         return  # Meta reenvió un mensaje que ya respondimos
     soy_dueno = dueno.es_dueno(negocio, telefono)
     if not soy_dueno and db.mensajes_recientes(telefono) > MAX_MENSAJES_POR_MINUTO:
-        log.warning("Demasiados mensajes de %s: se ignoran por un minuto", whatsapp._telefono_oculto(telefono))
+        log.warning("Demasiados mensajes de %s: se ignoran por un minuto", whatsapp.telefono_oculto(telefono))
         return
-    if soy_dueno and msg["type"] == "text":
+    if soy_dueno and tipo == "text":
         resultado = dueno.manejar(negocio_id, negocio, msg["text"]["body"])
         if resultado:
             respuesta, avisos = resultado
@@ -45,20 +45,20 @@ def procesar_mensaje(phone_id, negocio_id, msg):
                 whatsapp.enviar(phone_id, tel_cliente, texto)
             whatsapp.enviar(phone_id, telefono, respuesta)
             return
-    if msg["type"] == "text":
-        respuesta = flujo.handle_message(negocio_id, msg["from"], msg["text"]["body"])
-    elif msg["type"] == "image":
-        respuesta = flujo.recibir_comprobante(negocio_id, msg["from"], msg["image"]["id"])
-    elif msg["type"] == "location":
+    if tipo == "text":
+        respuesta = flujo.handle_message(negocio_id, telefono, msg["text"]["body"])
+    elif tipo == "image":
+        respuesta = flujo.recibir_comprobante(negocio_id, telefono, msg["image"]["id"])
+    elif tipo == "location":
         lugar = msg["location"]
         direccion = " ".join(x for x in (lugar.get("name"), lugar.get("address")) if x)
-        respuesta = flujo.recibir_ubicacion(negocio_id, msg["from"], lugar.get("latitude"),
+        respuesta = flujo.recibir_ubicacion(negocio_id, telefono, lugar.get("latitude"),
                                             lugar.get("longitude"), direccion)
-    elif msg["type"] in ("reaction", "unsupported", "system"):
+    elif tipo in ("reaction", "unsupported", "system"):
         return  # un 👍 a un mensaje no necesita respuesta
     else:
         respuesta = "Por ahora solo entiendo mensajes de texto 🙏 Escribe *hola* para ver el menú."
-    whatsapp.enviar(phone_id, msg["from"], respuesta)
+    whatsapp.enviar(phone_id, telefono, respuesta)
 
 
 def crear_app():

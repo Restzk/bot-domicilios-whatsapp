@@ -65,12 +65,28 @@ tests/                 pruebas automáticas (tests/__init__.py pone llaves de pr
 ```
 pip install -r requirements.txt
 python simulador.py                              probar la conversación (con "!" hablas como el dueño: !pedidos;
-                                                 con "@4.6097,-74.0817" mandas una ubicación)
+                                                 con "@4.6097,-74.0817" mandas una ubicación;
+                                                 con "$pagar" haces de Wompi, ver abajo)
 python simulador.py --hora "2026-10-23 19:00"    probar con otra hora
 python -m unittest discover -s tests -t .        correr las pruebas
 python app.py                                    servidor local (puerto 5000)
 gunicorn app:app                                 servidor de producción (Linux)
 ```
+
+## Probar Wompi en el simulador
+
+Si no hay llaves de Wompi en el `.env`, el simulador usa unas de demostración (solo en memoria) para que
+aparezca "Link de pago". El link que genera no abre un pago real; en su lugar **tú haces de Wompi** con
+estos comandos, que actúan sobre el último pedido con link:
+
+| Comando | Qué simula | Qué hace el bot |
+|---|---|---|
+| `$pagar` | el cliente pagó el valor exacto | aprueba el pedido, avisa a cocina y al cliente |
+| `$rechazar` | la tarjeta fue rechazada | marca RECHAZADO y le dice al cliente que intente de nuevo |
+| `$monto 1000` | se pagó otro valor ($1.000) | deja el pedido en REVISAR y alerta al dueño |
+| `$falso` | un impostor finge ser Wompi | firma inválida: responde 401 y no cambia nada |
+
+Repite `$pagar` para ver que un aviso duplicado no avisa dos veces a cocina.
 
 ## Variables de entorno
 
