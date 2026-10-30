@@ -131,7 +131,7 @@ def procesar_evento_pago(negocio_id, evento, checksum_header=None):
                 return 200, None
             # El dinero llegó, aunque tarde o tras un rechazo previo (el cliente pudo reintentar
             # con el mismo link): nunca se ignora, pero se confirma con el cliente antes de despachar
-            tardio = pedido["estado_pago"] != "PENDIENTE"
+            tardio = pedido["estado_pago"] != "PENDIENTE" or pedido["entrega"] == "CANCELADO"
             notificaciones.pedido_pagado(negocio, pedido, tardio)
             return 200, {"pedido": pedido, "estado": "APROBADO", "tardio": tardio}
 

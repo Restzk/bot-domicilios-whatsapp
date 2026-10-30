@@ -1,15 +1,23 @@
 """
-BASE DE DATOS (SQLite): dos tablas.
-  pedidos   -> cada pedido confirmado y el estado de su pago
+BASE DE DATOS (SQLite).
+  pedidos   -> cada pedido confirmado, el estado de su pago y de su entrega
   sesiones  -> en qué paso va cada cliente (así no se pierde al reiniciar el servidor)
+  mensajes  -> ids de mensajes ya procesados (contra reenvíos de Meta y spam)
+  pausas    -> negocios que no están tomando pedidos
+  agotados  -> productos que el dueño marcó como agotados
 
 Estados de pago de un pedido:
   CONTRA_ENTREGA  efectivo, se cobra al entregar
   PENDIENTE       esperando la transferencia o el pago del link
-  APROBADO        Wompi aprobó el pago
+  APROBADO        Wompi aprobó el pago (o el dueño confirmó la transferencia)
   RECHAZADO       Wompi rechazó o canceló el pago
   EXPIRADO        el link venció sin pago
   REVISAR         llegó un pago con un monto distinto al del pedido
+
+Estado de entrega (columna "entrega"):
+  NULL            en preparación
+  EN_CAMINO       el dueño escribió "salio 12"
+  CANCELADO       el dueño escribió "cancelar 12"
 """
 import json
 import sqlite3
@@ -76,6 +84,22 @@ def iniciar_db():
                 negocio_id   TEXT PRIMARY KEY,   -- si aparece aquí, el bot no toma pedidos nuevos
                 desde        TEXT NOT NULL
             )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS agotados (
+                negocio_id   TEXT NOT NULL,
+                producto     INTEGER NOT NULL,   -- número del producto en el menú
+                PRIMARY KEY (negocio_id, producto)
+            )""")
+        # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
+        for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT"):
+            _agregar_columna(con, "pedidos", columna)
+
+
+def _agregar_columna(con, tabla, definicion):
+    nombre = definicion.split()[0]
+    existentes = {fila["name"] for fila in con.execute(f"PRAGMA table_info({tabla})")}
+    if nombre not in existentes:
+        con.execute(f"ALTER TABLE {tabla} ADD COLUMN {definicion}")
 
 
 # ---------------------------------------------------------------- mensajes
@@ -114,6 +138,21 @@ def pausar(negocio_id, pausado):
             con.execute("DELETE FROM pausas WHERE negocio_id=?", (negocio_id,))
 
 
+# ---------------------------------------------------------------- agotados
+def agotados(negocio_id):
+    """Números de producto que el dueño marcó como agotados."""
+    with db() as con:
+        return {f["producto"] for f in con.execute("SELECT producto FROM agotados WHERE negocio_id=?", (negocio_id,))}
+
+
+def marcar_agotado(negocio_id, producto, agotado):
+    with db() as con:
+        if agotado:
+            con.execute("INSERT OR IGNORE INTO agotados (negocio_id, producto) VALUES (?, ?)", (negocio_id, producto))
+        else:
+            con.execute("DELETE FROM agotados WHERE negocio_id=? AND producto=?", (negocio_id, producto))
+
+
 # ---------------------------------------------------------------- sesiones
 def cargar_sesion(negocio_id, telefono):
     """Devuelve la conversación del cliente, o None si no existe o ya venció."""
@@ -143,14 +182,15 @@ def borrar_sesion(negocio_id, telefono):
 
 
 # ---------------------------------------------------------------- pedidos
-def crear_pedido(negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago, estado_pago, referencia):
+def crear_pedido(negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago, estado_pago, referencia,
+                 notas=None, ubicacion=None):
     """Guarda el pedido confirmado y devuelve su id."""
     with db() as con:
         cur = con.execute(
             "INSERT INTO pedidos (negocio_id, telefono, nombre, direccion, zona, items, total,"
-            " metodo_pago, estado_pago, referencia, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            " metodo_pago, estado_pago, referencia, notas, ubicacion, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (negocio_id, telefono, nombre, direccion, zona, json.dumps(items, ensure_ascii=False),
-             total, metodo_pago, estado_pago, referencia, ahora_utc()))
+             total, metodo_pago, estado_pago, referencia, notas, ubicacion, ahora_utc()))
         return cur.lastrowid
 
 
@@ -171,6 +211,11 @@ def transferencia_pendiente(negocio_id, telefono):
 def guardar_comprobante(pedido_id, media_id):
     with db() as con:
         con.execute("UPDATE pedidos SET comprobante=? WHERE id=?", (media_id, pedido_id))
+
+
+def guardar_ubicacion(pedido_id, ubicacion):
+    with db() as con:
+        con.execute("UPDATE pedidos SET ubicacion=? WHERE id=?", (ubicacion, pedido_id))
 
 
 def obtener_pedido(negocio_id, pedido_id):
@@ -196,5 +241,26 @@ def pedidos_por_atender(negocio_id, limite=15):
     with db() as con:
         return con.execute(
             "SELECT * FROM pedidos WHERE negocio_id=? AND (estado_pago IN ('PENDIENTE', 'REVISAR') OR creado >= ?)"
-            " AND estado_pago NOT IN ('EXPIRADO', 'RECHAZADO') ORDER BY id DESC LIMIT ?",
-            (negocio_id, desde, limite)).fetchall()
+            " AND estado_pago NOT IN ('EXPIRADO', 'RECHAZADO') AND entrega IS NOT 'CANCELADO'"
+            " ORDER BY id DESC LIMIT ?", (negocio_id, desde, limite)).fetchall()
+
+
+def marcar_entrega(negocio_id, pedido_id, entrega):
+    """EN_CAMINO solo para pedidos pagados (o en efectivo) que aún no salen; CANCELADO para cualquiera
+    que no esté ya cancelado. Devuelve True si cambió algo."""
+    with db() as con:
+        if entrega == "EN_CAMINO":
+            cur = con.execute(
+                "UPDATE pedidos SET entrega='EN_CAMINO', despachado=? WHERE id=? AND negocio_id=? AND entrega IS NULL"
+                " AND estado_pago IN ('CONTRA_ENTREGA', 'APROBADO')", (ahora_utc(), pedido_id, negocio_id))
+        else:
+            cur = con.execute("UPDATE pedidos SET entrega='CANCELADO' WHERE id=? AND negocio_id=?"
+                              " AND entrega IS NOT 'CANCELADO'", (pedido_id, negocio_id))
+        return cur.rowcount == 1
+
+
+def pedidos_desde(negocio_id, desde_utc):
+    """Pedidos creados desde una fecha (texto ISO en UTC), para el resumen de ventas."""
+    with db() as con:
+        return con.execute("SELECT * FROM pedidos WHERE negocio_id=? AND creado >= ? ORDER BY id",
+                           (negocio_id, desde_utc)).fetchall()

@@ -30,7 +30,10 @@ NEGOCIOS = {
         "nombre": "Pizzería Don Mario",
         "emoji": "🍕",
         "phone_id": os.environ.get("DONMARIO_PHONE_ID", "PHONE_ID_DE_DON_MARIO"),
-        "dueno_telefono": os.environ.get("DONMARIO_DUENO_TEL"),  # se usa en el Paso 2 (aviso al dueño)
+        "dueno_telefono": os.environ.get("DONMARIO_DUENO_TEL"),  # recibe los avisos y puede usar los comandos
+        # Plantilla aprobada en Meta para avisarle al dueño fuera de la ventana de 24 h (ver README)
+        "plantilla_aviso": os.environ.get("DONMARIO_PLANTILLA_AVISO"),
+        "plantilla_idioma": "es",
         "zona_horaria": "America/Bogota",
         "menu": {
             1: {"nombre": "Pizza Margarita", "precio": 28000},

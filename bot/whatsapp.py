@@ -1,6 +1,7 @@
 """WHATSAPP: hablar con la WhatsApp Cloud API de Meta (enviar mensajes e identificar el negocio)."""
 import logging
 import os
+import re
 
 from . import config
 
@@ -56,6 +57,20 @@ def _mandar(phone_id, to, contenido):
 def enviar(phone_id, to, texto):
     """Manda un mensaje de texto desde el número del negocio (phone_id) a una persona (to)."""
     return _mandar(phone_id, to, {"type": "text", "text": {"body": texto}})
+
+
+def enviar_plantilla(phone_id, to, nombre, idioma, parametros):
+    """Manda una plantilla aprobada por Meta. Es la única forma de escribirle a alguien que no le
+    ha escrito al bot en las últimas 24 horas. Meta rechaza parámetros con saltos de línea,
+    tabulaciones o más de 4 espacios seguidos, así que aquí se limpian."""
+    limpios = []
+    for p in parametros:
+        p = re.sub(r"\s+", " ", str(p).replace("\n", " · ")).strip()
+        limpios.append(p[:900] or "-")
+    return _mandar(phone_id, to, {"type": "template", "template": {
+        "name": nombre, "language": {"code": idioma},
+        "components": [{"type": "body", "parameters": [{"type": "text", "text": p} for p in limpios]}],
+    }})
 
 
 def reenviar_imagen(phone_id, to, media_id, texto):

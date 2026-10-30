@@ -3,10 +3,13 @@ from . import config, pagos
 from .calculos import plata, total
 
 
-def texto_menu(negocio):
+def texto_menu(negocio, agotados=()):
     lineas = [f"{negocio.get('emoji', '🍽️')} *{negocio['nombre']}*", "Nuestro menú:", ""]
     for num, item in negocio["menu"].items():
-        lineas.append(f"{num}. {item['nombre']} - {plata(item['precio'])}")
+        if num in agotados:
+            lineas.append(f"{num}. ~{item['nombre']}~ - AGOTADO")
+        else:
+            lineas.append(f"{num}. {item['nombre']} - {plata(item['precio'])}")
     lineas += ["", "Escribe el *número* del producto que quieres."]
     return "\n".join(lineas)
 
@@ -46,12 +49,22 @@ def texto_resumen(negocio, s):
         f"*Total: {plata(total(negocio, s))}*",
         "",
         f"👤 {s['nombre']}",
-        f"📍 {zona['nombre']}, {s['direccion']}",
+        f"📍 {zona['nombre']}, {s['direccion']}" + (" (ubicación enviada ✅)" if s.get("ubicacion") else ""),
         f"💳 {config.NOMBRE_PAGO[s['pago']]}" + texto_cambio(negocio, s),
+    ]
+    if s.get("notas"):
+        lineas.append(f"📝 Nota: {s['notas']}")
+    lineas += [
         "",
         "¿Confirmas? Responde *SI* o *NO*.",
+        "Si quieres, antes escribe una nota para la cocina (ej: _sin cebolla_)." if not s.get("notas")
+        else "Para cambiar la nota, escribe la nueva.",
     ]
     return "\n".join(lineas)
+
+
+def link_mapa(ubicacion):
+    return f"https://maps.google.com/?q={ubicacion}" if ubicacion else ""
 
 
 def texto_confirmacion(negocio, s):
