@@ -4,10 +4,16 @@ Aquí no se arma ningún mensaje para el cliente: eso está en textos.py.
 """
 import hashlib
 import hmac
+import logging
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 from . import config, db, notificaciones
+
+log = logging.getLogger("domicilios")
+CADA_CUANTO_EXPIRAR = 60  # segundos: revisar links vencidos en cada mensaje sería escribir en la base sin necesidad
+_ultima_expiracion = 0.0
 
 
 # ---------------------------------------------------------------- métodos
@@ -16,16 +22,15 @@ def link_configurado(negocio):
     return bool(cfg and cfg.get("public_key") and cfg.get("integrity_secret") and cfg.get("events_secret"))
 
 
+def minutos_expira(negocio):
+    """Cuánto dura un link de pago. Se usa para el link de Wompi, para vencerlo en la base y en el mensaje."""
+    return (negocio["pagos"].get("link") or {}).get("minutos_expira", 30)
+
+
 def metodos_pago(negocio):
     """Métodos activos, en orden fijo: ['efectivo', 'transferencia', 'link']"""
-    activos = []
-    for m in ("efectivo", "transferencia", "link"):
-        if m == "link":
-            if link_configurado(negocio):
-                activos.append(m)
-        elif negocio["pagos"].get(m):
-            activos.append(m)
-    return activos
+    activos = [m for m in ("efectivo", "transferencia") if negocio["pagos"].get(m)]
+    return activos + (["link"] if link_configurado(negocio) else [])
 
 
 # ---------------------------------------------------------------- link de Wompi
@@ -37,7 +42,7 @@ def generar_link_pago(negocio, valor, referencia, ahora=None):
     cfg = negocio["pagos"]["link"]
     centavos = valor * 100
     ahora = ahora or datetime.now(timezone.utc)
-    expira = (ahora + timedelta(minutes=cfg.get("minutos_expira", 30))).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    expira = (ahora + timedelta(minutes=minutos_expira(negocio))).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     firma = hashlib.sha256(f"{referencia}{centavos}COP{expira}{cfg['integrity_secret']}".encode()).hexdigest()
     params = {
         "public-key": cfg["public_key"],
@@ -52,18 +57,33 @@ def generar_link_pago(negocio, valor, referencia, ahora=None):
 
 def expirar_pedidos_vencidos():
     """Marca como EXPIRADO los links que llevan demasiado tiempo sin pagarse.
-    Se llama en cada mensaje y en cada aviso de pago. En producción conviene además una
-    tarea programada, para que no dependa de que alguien escriba."""
-    ahora = datetime.now(timezone.utc)
-    with db.db() as con:
-        for nid, n in config.NEGOCIOS.items():
-            cfg = n["pagos"].get("link")
-            if not cfg:
-                continue
-            limite = (ahora - timedelta(minutes=cfg.get("minutos_expira", 30))).isoformat(timespec="seconds")
-            con.execute(
-                "UPDATE pedidos SET estado_pago='EXPIRADO' WHERE negocio_id=? AND metodo_pago='link'"
-                " AND estado_pago='PENDIENTE' AND creado < ?", (nid, limite))
+    Se llama en cada aviso de pago y, como mucho una vez por minuto, al llegar mensajes
+    (expirar_si_toca). En producción conviene además una tarea programada."""
+    global _ultima_expiracion
+    _ultima_expiracion = time.monotonic()
+    for nid, n in config.NEGOCIOS.items():
+        if n["pagos"].get("link"):
+            db.expirar_links(nid, minutos_expira(n))
+
+
+def expirar_si_toca():
+    """Versión para cada mensaje: solo revisa si pasó al menos CADA_CUANTO_EXPIRAR desde la última vez."""
+    if time.monotonic() - _ultima_expiracion >= CADA_CUANTO_EXPIRAR:
+        expirar_pedidos_vencidos()
+
+
+def armar_evento(referencia, estado, monto_centavos, secreto, tx_id, timestamp):
+    """Un aviso firmado exactamente como lo firma Wompi. Lo usan el simulador (para hacer de Wompi)
+    y las pruebas; el servidor de verdad nunca lo necesita."""
+    firma = hashlib.sha256(f"{tx_id}{estado}{monto_centavos}{timestamp}{secreto}".encode()).hexdigest()
+    return {
+        "event": "transaction.updated",
+        "data": {"transaction": {"id": tx_id, "reference": referencia, "status": estado,
+                                 "amount_in_cents": monto_centavos, "currency": "COP"}},
+        "timestamp": timestamp,
+        "signature": {"properties": ["transaction.id", "transaction.status", "transaction.amount_in_cents"],
+                      "checksum": firma},
+    }
 
 
 # ---------------------------------------------------------------- aviso de pago (webhook)
@@ -107,37 +127,50 @@ def procesar_evento_pago(negocio_id, evento, checksum_header=None):
         return 400, None
 
     expirar_pedidos_vencidos()
+    resultado = _aplicar_pago(negocio_id, referencia, estado_wompi, monto, moneda, tx.get("id"))
+    # Los avisos van DESPUÉS de cerrar la transacción: mandar un WhatsApp tarda segundos y no debe
+    # dejar la base bloqueada para los demás clientes, ni deshacer el pago si el aviso falla.
+    # Si el aviso falla se registra y se responde 200 igual: un reintento de Wompi ya no avisaría
+    # (el pago quedó guardado), así que el error debe quedar a la vista en los logs.
+    try:
+        if resultado and resultado["estado"] == "REVISAR":
+            notificaciones.alerta_monto(negocio, resultado["pedido"], monto)
+        elif resultado and resultado["estado"] == "APROBADO":
+            notificaciones.pedido_pagado(negocio, resultado["pedido"], resultado["tardio"])
+    except Exception:
+        log.exception("No se pudo avisar al negocio del pago del pedido %s", resultado["pedido"]["id"])
+    return 200, resultado
+
+
+def _aplicar_pago(negocio_id, referencia, estado_wompi, monto, moneda, wompi_id):
+    """Cambia el estado del pedido según el aviso. Devuelve None (nada cambió) o el resultado.
+    Cada UPDATE solo aplica desde ciertos estados, así un aviso repetido no hace nada."""
     with db.db() as con:
-        pedido = con.execute("SELECT * FROM pedidos WHERE referencia=? AND negocio_id=?",
-                             (referencia, negocio_id)).fetchone()
+        pedido = db.pedido_por_referencia(con, negocio_id, referencia)
         if pedido is None:
-            return 200, None  # referencia que no es nuestra: 200 para que Wompi no reintente
+            return None  # referencia que no es nuestra: 200 para que Wompi no reintente
 
         if estado_wompi == "APPROVED":
             if monto != pedido["total"] * 100 or moneda != "COP":
                 # El valor pagado no coincide con el pedido: no se despacha, lo revisa una persona.
-                # Nunca se baja de APROBADO a REVISAR (un segundo aviso raro no deshace un pago bueno).
+                # Nunca se baja de APROBADO a REVISAR, ni se vuelve a alertar si ya estaba en REVISAR.
                 cur = con.execute("UPDATE pedidos SET estado_pago='REVISAR', wompi_id=? "
-                                  "WHERE id=? AND estado_pago!='APROBADO'", (tx.get("id"), pedido["id"]))
-                if cur.rowcount == 0:
-                    return 200, None
-                notificaciones.alerta_monto(negocio, pedido, monto)
-                return 200, {"pedido": pedido, "estado": "REVISAR", "tardio": False}
-            # Idempotencia: solo el primer aviso cambia el estado; los repetidos no hacen nada
+                                  "WHERE id=? AND estado_pago NOT IN ('APROBADO', 'REVISAR')",
+                                  (wompi_id, pedido["id"]))
+                return {"pedido": pedido, "estado": "REVISAR", "tardio": False} if cur.rowcount else None
             cur = con.execute(
                 "UPDATE pedidos SET estado_pago='APROBADO', wompi_id=?, pagado=? "
-                "WHERE id=? AND estado_pago!='APROBADO'", (tx.get("id"), db.ahora_utc(), pedido["id"]))
+                "WHERE id=? AND estado_pago!='APROBADO'", (wompi_id, db.ahora_utc(), pedido["id"]))
             if cur.rowcount == 0:
-                return 200, None
+                return None
             # El dinero llegó, aunque tarde o tras un rechazo previo (el cliente pudo reintentar
             # con el mismo link): nunca se ignora, pero se confirma con el cliente antes de despachar
             tardio = pedido["estado_pago"] != "PENDIENTE" or pedido["entrega"] == "CANCELADO"
-            notificaciones.pedido_pagado(negocio, pedido, tardio)
-            return 200, {"pedido": pedido, "estado": "APROBADO", "tardio": tardio}
+            return {"pedido": pedido, "estado": "APROBADO", "tardio": tardio}
 
         if estado_wompi in ("DECLINED", "ERROR", "VOIDED"):
             cur = con.execute("UPDATE pedidos SET estado_pago='RECHAZADO', wompi_id=? "
-                              "WHERE id=? AND estado_pago='PENDIENTE'", (tx.get("id"), pedido["id"]))
+                              "WHERE id=? AND estado_pago='PENDIENTE'", (wompi_id, pedido["id"]))
             if cur.rowcount:
-                return 200, {"pedido": pedido, "estado": "RECHAZADO", "tardio": False}
-    return 200, None
+                return {"pedido": pedido, "estado": "RECHAZADO", "tardio": False}
+    return None

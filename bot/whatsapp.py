@@ -19,9 +19,22 @@ def negocio_por_phone_id(phone_id):
     return None
 
 
-def _telefono_oculto(tel):
+_sesion_http = None
+
+
+def telefono_oculto(tel):
     """573001234567 -> 57300***4567, para no dejar teléfonos completos en los logs."""
     return f"{tel[:5]}***{tel[-4:]}" if tel and len(tel) > 9 else "***"
+
+
+def _http():
+    """Una sola conexión reutilizable con Meta: evita repetir el saludo TLS en cada mensaje.
+    requests se importa aquí para que el simulador funcione sin esta librería."""
+    global _sesion_http
+    if _sesion_http is None:
+        import requests
+        _sesion_http = requests.Session()
+    return _sesion_http
 
 
 def _token():
@@ -33,23 +46,23 @@ def _token():
 
 def _mandar(phone_id, to, contenido):
     """Manda un mensaje (texto, imagen...) desde el número del negocio. Devuelve True si Meta lo aceptó."""
-    import requests  # se importa aquí para que el simulador funcione sin esta librería
     token = _token()
     if not token:
         return False
+    import requests
     try:
-        r = requests.post(
+        r = _http().post(
             f"https://graph.facebook.com/{GRAPH_VERSION}/{phone_id}/messages",
             headers={"Authorization": f"Bearer {token}"},
             json={"messaging_product": "whatsapp", "to": to, **contenido},
             timeout=10,
         )
     except requests.RequestException as e:
-        log.error("No se pudo enviar el WhatsApp a %s: %r", _telefono_oculto(to), e)
+        log.error("No se pudo enviar el WhatsApp a %s: %r", telefono_oculto(to), e)
         return False
     if not r.ok:
         # Causas típicas: token vencido, pasaron más de 24 h desde el último mensaje de esa persona, número inválido
-        log.error("Meta rechazó el WhatsApp a %s: %s %s", _telefono_oculto(to), r.status_code, r.text[:300])
+        log.error("Meta rechazó el WhatsApp a %s: %s %s", telefono_oculto(to), r.status_code, r.text[:300])
         return False
     return True
 
@@ -77,24 +90,25 @@ def reenviar_imagen(phone_id, to, media_id, texto):
     """Reenvía una imagen que nos mandó un cliente (p. ej. el comprobante) al dueño.
     Un número conectado a la Cloud API no ve los chats en la app de WhatsApp, así que el dueño
     solo ve la captura si se la reenviamos. Meta no deja reusar el id: hay que descargarla y subirla."""
-    import requests
     token = _token()
     if not token:
         return False
+    import requests
+    http = _http()
     auth = {"Authorization": f"Bearer {token}"}
     base = f"https://graph.facebook.com/{GRAPH_VERSION}"
     try:
-        info = requests.get(f"{base}/{media_id}", headers=auth, timeout=10)
+        info = http.get(f"{base}/{media_id}", headers=auth, timeout=10)
         info.raise_for_status()
         info = info.json()
         mime = info.get("mime_type", "image/jpeg")
         if not mime.startswith("image/"):
             return False
-        archivo = requests.get(info["url"], headers=auth, timeout=20)
+        archivo = http.get(info["url"], headers=auth, timeout=20)
         archivo.raise_for_status()
         if len(archivo.content) > 5 * 1024 * 1024:  # límite de imágenes de WhatsApp
             return False
-        subida = requests.post(f"{base}/{phone_id}/media", headers=auth, timeout=20,
+        subida = http.post(f"{base}/{phone_id}/media", headers=auth, timeout=20,
                                data={"messaging_product": "whatsapp", "type": mime},
                                files={"file": ("comprobante", archivo.content, mime)})
         subida.raise_for_status()

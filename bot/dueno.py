@@ -35,7 +35,6 @@ AYUDA = ("🔧 *Comandos del dueño*\n"
          "Cualquier otro mensaje lo trato como si fueras un cliente (sirve para probar el bot).")
 
 ICONO = {"CONTRA_ENTREGA": "💵", "PENDIENTE": "⏳", "APROBADO": "✅", "REVISAR": "⚠️"}
-VENDIDO = ("CONTRA_ENTREGA", "APROBADO")
 
 
 def es_dueno(negocio, telefono):
@@ -67,11 +66,14 @@ def manejar(negocio_id, negocio, texto, ahora=None):
     accion, numero = m.group(1), int(m.group(2))
     if accion in ("agotado", "disponible"):
         return _agotado(negocio_id, negocio, numero, accion == "agotado"), []
+    pedido = db.obtener_pedido(negocio_id, numero)  # el resto de comandos actúan sobre un pedido
+    if pedido is None:
+        return f"No encuentro el pedido #{numero}.", []
     if accion == "salio":
-        return _salio(negocio_id, numero)
+        return _salio(negocio_id, pedido)
     if accion == "cancelar":
-        return _cancelar(negocio_id, numero)
-    return _decidir_pago(negocio_id, negocio, numero, accion == "pagado")
+        return _cancelar(negocio_id, pedido)
+    return _decidir_pago(negocio_id, negocio, pedido, accion == "pagado")
 
 
 def _listar(negocio_id):
@@ -91,10 +93,10 @@ def _listar(negocio_id):
     return "\n".join(lineas)
 
 
-def _decidir_pago(negocio_id, negocio, pedido_id, aprobado):
-    pedido = db.obtener_pedido(negocio_id, pedido_id)
-    if pedido is None:
-        return f"No encuentro el pedido #{pedido_id}.", []
+def _decidir_pago(negocio_id, negocio, pedido, aprobado):
+    pedido_id = pedido["id"]
+    if pedido["entrega"] == "CANCELADO":
+        return f"El pedido #{pedido_id} está cancelado.", []
     if not db.marcar_pago_manual(negocio_id, pedido_id, "APROBADO" if aprobado else "RECHAZADO"):
         return f"El pedido #{pedido_id} no está esperando pago (estado: {pedido['estado_pago']}).", []
     if aprobado:
@@ -106,27 +108,23 @@ def _decidir_pago(negocio_id, negocio, pedido_id, aprobado):
                                   "Si crees que es un error, responde aquí. Escribe *hola* para hacer otro pedido.")])
 
 
-def _salio(negocio_id, pedido_id):
-    pedido = db.obtener_pedido(negocio_id, pedido_id)
-    if pedido is None:
-        return f"No encuentro el pedido #{pedido_id}.", []
-    if pedido["entrega"] == "CANCELADO":
-        return f"El pedido #{pedido_id} está cancelado.", []
-    if pedido["entrega"] == "EN_CAMINO":
+def _salio(negocio_id, pedido):
+    """La regla la impone db.marcar_entrega; aquí solo se explica al dueño por qué no se pudo."""
+    pedido_id = pedido["id"]
+    if not db.marcar_entrega(negocio_id, pedido_id, "EN_CAMINO"):
+        if pedido["entrega"] == "CANCELADO":
+            return f"El pedido #{pedido_id} está cancelado.", []
+        if pedido["estado_pago"] not in db.VENDIDO:
+            return (f"El pedido #{pedido_id} todavía no está pagado ({pedido['estado_pago']}). "
+                    f"Si ya viste la plata, escribe primero: pagado {pedido_id}"), []
         return f"El pedido #{pedido_id} ya estaba marcado en camino.", []
-    if pedido["estado_pago"] not in VENDIDO:
-        return (f"El pedido #{pedido_id} todavía no está pagado ({pedido['estado_pago']}). "
-                f"Si ya viste la plata, escribe primero: pagado {pedido_id}"), []
-    db.marcar_entrega(negocio_id, pedido_id, "EN_CAMINO")
     cobro = (f" Ten listos {plata(pedido['total'])} en efectivo." if pedido["estado_pago"] == "CONTRA_ENTREGA" else "")
     return (f"🛵 Pedido #{pedido_id} en camino. Ya le avisé al cliente.",
             [(pedido["telefono"], f"🛵 ¡Tu pedido va en camino! Llega en unos minutos.{cobro}")])
 
 
-def _cancelar(negocio_id, pedido_id):
-    pedido = db.obtener_pedido(negocio_id, pedido_id)
-    if pedido is None:
-        return f"No encuentro el pedido #{pedido_id}.", []
+def _cancelar(negocio_id, pedido):
+    pedido_id = pedido["id"]
     if not db.marcar_entrega(negocio_id, pedido_id, "CANCELADO"):
         return f"El pedido #{pedido_id} ya estaba cancelado.", []
     respuesta = f"🚫 Pedido #{pedido_id} cancelado. Ya le avisé al cliente."
@@ -158,8 +156,8 @@ def _resumen(negocio_id, negocio, periodo, ahora=None):
         inicio = inicio.replace(day=1)
     pedidos = db.pedidos_desde(negocio_id, inicio.astimezone(timezone.utc).isoformat(timespec="seconds"))
 
-    ventas = [p for p in pedidos if p["estado_pago"] in VENDIDO and p["entrega"] != "CANCELADO"]
-    pendientes = [p for p in pedidos if p["estado_pago"] in ("PENDIENTE", "REVISAR") and p["entrega"] != "CANCELADO"]
+    ventas = [p for p in pedidos if p["estado_pago"] in db.VENDIDO and p["entrega"] != "CANCELADO"]
+    pendientes = [p for p in pedidos if p["estado_pago"] in db.ESPERANDO_PAGO and p["entrega"] != "CANCELADO"]
     cancelados = [p for p in pedidos if p["entrega"] == "CANCELADO"]
     titulo = {"hoy": "hoy", "semana": "últimos 7 días", "mes": "este mes"}[periodo]
     if not ventas and not pendientes:

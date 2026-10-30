@@ -78,7 +78,7 @@ def texto_confirmacion(negocio, s):
                 f"Luego envía la captura del comprobante por este chat. "
                 f"Cuando el negocio la verifique, tu pedido sale (≈ {config.TIEMPO_ENTREGA}).")
     link = pagos.generar_link_pago(negocio, total(negocio, s), s["referencia"])
-    minutos = negocio["pagos"]["link"].get("minutos_expira", 30)
+    minutos = pagos.minutos_expira(negocio)
     return (f"🎉 ¡Pedido recibido! Paga *{valor}* en este link (vale por {minutos} minutos):\n{link}\n\n"
             f"Apenas se confirme el pago te avisamos aquí y tu pedido sale (≈ {config.TIEMPO_ENTREGA}).")
 

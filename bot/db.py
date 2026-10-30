@@ -26,9 +26,24 @@ from datetime import datetime, timedelta, timezone
 
 from . import config
 
+# Grupos de estados de pago. Se definen una sola vez y de aquí salen las consultas SQL y los filtros del dueño.
+ESPERANDO_PAGO = ("PENDIENTE", "REVISAR")
+VENDIDO = ("CONTRA_ENTREGA", "APROBADO")
+
+
+def _sql_en(estados):
+    """('A', 'B') para usar en "estado_pago IN ...". Solo recibe las constantes de arriba, nunca texto del cliente."""
+    return "(" + ", ".join(f"'{e}'" for e in estados) + ")"
+
 
 def ahora_utc():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def hace_utc(**delta):
+    """Fecha de hace un rato, en el mismo formato que ahora_utc() (así se puede comparar como texto).
+    hace_utc(days=2), hace_utc(minutes=30)..."""
+    return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat(timespec="seconds")
 
 
 @contextmanager
@@ -91,8 +106,14 @@ def iniciar_db():
                 PRIMARY KEY (negocio_id, producto)
             )""")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
-        for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT"):
+        for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT"):
             _agregar_columna(con, "pedidos", columna)
+        # Una conversación crea como máximo un pedido, aunque el cliente mande "si" dos veces a la vez
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS un_pedido_por_sesion ON pedidos (sesion)")
+        # Índices para que las consultas frecuentes no recorran toda la tabla a medida que crece
+        con.execute("CREATE INDEX IF NOT EXISTS pedidos_por_cliente ON pedidos (negocio_id, telefono)")
+        con.execute("CREATE INDEX IF NOT EXISTS pedidos_por_fecha ON pedidos (negocio_id, creado)")
+        con.execute("CREATE INDEX IF NOT EXISTS sesiones_por_fecha ON sesiones (actualizado)")
 
 
 def _agregar_columna(con, tabla, definicion):
@@ -110,7 +131,7 @@ def mensaje_nuevo(mensaje_id, telefono=None):
         cur = con.execute("INSERT OR IGNORE INTO mensajes (id, telefono, recibido) VALUES (?, ?, ?)",
                           (mensaje_id, telefono, ahora_utc()))
         if cur.rowcount and hash(mensaje_id) % 100 == 0:  # de vez en cuando se limpian los de más de 2 días
-            limite = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(timespec="seconds")
+            limite = hace_utc(days=2)
             con.execute("DELETE FROM mensajes WHERE recibido < ?", (limite,))
             con.execute("DELETE FROM sesiones WHERE actualizado < ?", (limite,))
         return cur.rowcount == 1
@@ -118,10 +139,9 @@ def mensaje_nuevo(mensaje_id, telefono=None):
 
 def mensajes_recientes(telefono, segundos=60):
     """Cuántos mensajes mandó este número en el último minuto (para frenar a quien hace spam)."""
-    limite = (datetime.now(timezone.utc) - timedelta(seconds=segundos)).isoformat(timespec="seconds")
     with db() as con:
         return con.execute("SELECT COUNT(*) FROM mensajes WHERE telefono=? AND recibido >= ?",
-                           (telefono, limite)).fetchone()[0]
+                           (telefono, hace_utc(seconds=segundos))).fetchone()[0]
 
 
 # ---------------------------------------------------------------- pausa
@@ -156,11 +176,10 @@ def marcar_agotado(negocio_id, producto, agotado):
 # ---------------------------------------------------------------- sesiones
 def cargar_sesion(negocio_id, telefono):
     """Devuelve la conversación del cliente, o None si no existe o ya venció."""
-    limite = (datetime.now(timezone.utc) - timedelta(minutes=config.SESION_MINUTOS)).isoformat(timespec="seconds")
     with db() as con:
         fila = con.execute("SELECT datos, actualizado FROM sesiones WHERE negocio_id=? AND telefono=?",
                            (negocio_id, telefono)).fetchone()
-    if fila is None or fila["actualizado"] < limite:
+    if fila is None or fila["actualizado"] < hace_utc(minutes=config.SESION_MINUTOS):
         return None
     s = json.loads(fila["datos"])
     # JSON convierte las llaves numéricas en texto ({1: 2} -> {"1": 2}); aquí se devuelven a números
@@ -183,15 +202,24 @@ def borrar_sesion(negocio_id, telefono):
 
 # ---------------------------------------------------------------- pedidos
 def crear_pedido(negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago, estado_pago, referencia,
-                 notas=None, ubicacion=None):
-    """Guarda el pedido confirmado y devuelve su id."""
+                 notas=None, ubicacion=None, sesion=None):
+    """Guarda el pedido confirmado. Devuelve (pedido_id, referencia, nuevo).
+    "sesion" identifica la conversación: si ya creó un pedido (dos "si" a la vez), se devuelve
+    ese mismo pedido con nuevo=False en lugar de crear otro."""
     with db() as con:
-        cur = con.execute(
-            "INSERT INTO pedidos (negocio_id, telefono, nombre, direccion, zona, items, total,"
-            " metodo_pago, estado_pago, referencia, notas, ubicacion, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (negocio_id, telefono, nombre, direccion, zona, json.dumps(items, ensure_ascii=False),
-             total, metodo_pago, estado_pago, referencia, notas, ubicacion, ahora_utc()))
-        return cur.lastrowid
+        try:
+            cur = con.execute(
+                "INSERT INTO pedidos (negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago,"
+                " estado_pago, referencia, notas, ubicacion, sesion, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (negocio_id, telefono, nombre, direccion, zona, json.dumps(items, ensure_ascii=False),
+                 total, metodo_pago, estado_pago, referencia, notas, ubicacion, sesion, ahora_utc()))
+            return cur.lastrowid, referencia, True
+        except sqlite3.IntegrityError:
+            if sesion is None:
+                raise
+    with db() as con:
+        fila = con.execute("SELECT id, referencia FROM pedidos WHERE sesion=?", (sesion,)).fetchone()
+    return fila["id"], fila["referencia"], False
 
 
 def estado_pedido(pedido_id):
@@ -200,12 +228,37 @@ def estado_pedido(pedido_id):
     return fila["estado_pago"] if fila else None
 
 
+def ultimo_pedido(negocio_id, telefono, metodo=None, estado=None):
+    """El pedido más reciente de este cliente (o None), opcionalmente de un método y estado de pago.
+    Nunca devuelve pedidos cancelados por el negocio."""
+    sql = "SELECT * FROM pedidos WHERE negocio_id=? AND telefono=? AND entrega IS NOT 'CANCELADO'"
+    params = [negocio_id, telefono]
+    if metodo:
+        sql += " AND metodo_pago=?"
+        params.append(metodo)
+    if estado:
+        sql += " AND estado_pago=?"
+        params.append(estado)
+    with db() as con:
+        return con.execute(sql + " ORDER BY id DESC LIMIT 1", params).fetchone()
+
+
 def transferencia_pendiente(negocio_id, telefono):
     """El pedido por transferencia más reciente de este cliente que aún no se paga (o None)."""
+    return ultimo_pedido(negocio_id, telefono, metodo="transferencia", estado="PENDIENTE")
+
+
+def pedido_por_referencia(con, negocio_id, referencia):
+    """El pedido de un link de Wompi. Recibe la conexión porque se usa dentro de la transacción del pago."""
+    return con.execute("SELECT * FROM pedidos WHERE referencia=? AND negocio_id=?",
+                       (referencia, negocio_id)).fetchone()
+
+
+def expirar_links(negocio_id, minutos):
+    """Marca EXPIRADO los links de este negocio que llevan más de "minutos" sin pagarse."""
     with db() as con:
-        return con.execute(
-            "SELECT * FROM pedidos WHERE negocio_id=? AND telefono=? AND metodo_pago='transferencia'"
-            " AND estado_pago='PENDIENTE' ORDER BY id DESC LIMIT 1", (negocio_id, telefono)).fetchone()
+        con.execute("UPDATE pedidos SET estado_pago='EXPIRADO' WHERE negocio_id=? AND metodo_pago='link'"
+                    " AND estado_pago='PENDIENTE' AND creado < ?", (negocio_id, hace_utc(minutes=minutos)))
 
 
 def guardar_comprobante(pedido_id, media_id):
@@ -226,23 +279,23 @@ def obtener_pedido(negocio_id, pedido_id):
 
 def marcar_pago_manual(negocio_id, pedido_id, estado):
     """El dueño confirma o rechaza a mano un pago (transferencia vista en su banco, o un pedido en REVISAR).
-    Solo cambia pedidos que están esperando decisión. Devuelve True si cambió algo."""
+    Solo cambia pedidos que están esperando decisión y no fueron cancelados. Devuelve True si cambió algo."""
     pagado = ahora_utc() if estado == "APROBADO" else None
     with db() as con:
         cur = con.execute(
             "UPDATE pedidos SET estado_pago=?, pagado=? WHERE id=? AND negocio_id=?"
-            " AND estado_pago IN ('PENDIENTE', 'REVISAR')", (estado, pagado, pedido_id, negocio_id))
+            f" AND estado_pago IN {_sql_en(ESPERANDO_PAGO)} AND entrega IS NOT 'CANCELADO'",
+            (estado, pagado, pedido_id, negocio_id))
         return cur.rowcount == 1
 
 
 def pedidos_por_atender(negocio_id, limite=15):
     """Lo que el dueño tiene que mirar: pagos por verificar y pedidos de las últimas 12 horas."""
-    desde = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat(timespec="seconds")
     with db() as con:
         return con.execute(
-            "SELECT * FROM pedidos WHERE negocio_id=? AND (estado_pago IN ('PENDIENTE', 'REVISAR') OR creado >= ?)"
+            f"SELECT * FROM pedidos WHERE negocio_id=? AND (estado_pago IN {_sql_en(ESPERANDO_PAGO)} OR creado >= ?)"
             " AND estado_pago NOT IN ('EXPIRADO', 'RECHAZADO') AND entrega IS NOT 'CANCELADO'"
-            " ORDER BY id DESC LIMIT ?", (negocio_id, desde, limite)).fetchall()
+            " ORDER BY id DESC LIMIT ?", (negocio_id, hace_utc(hours=12), limite)).fetchall()
 
 
 def marcar_entrega(negocio_id, pedido_id, entrega):
@@ -252,7 +305,7 @@ def marcar_entrega(negocio_id, pedido_id, entrega):
         if entrega == "EN_CAMINO":
             cur = con.execute(
                 "UPDATE pedidos SET entrega='EN_CAMINO', despachado=? WHERE id=? AND negocio_id=? AND entrega IS NULL"
-                " AND estado_pago IN ('CONTRA_ENTREGA', 'APROBADO')", (ahora_utc(), pedido_id, negocio_id))
+                f" AND estado_pago IN {_sql_en(VENDIDO)}", (ahora_utc(), pedido_id, negocio_id))
         else:
             cur = con.execute("UPDATE pedidos SET entrega='CANCELADO' WHERE id=? AND negocio_id=?"
                               " AND entrega IS NOT 'CANCELADO'", (pedido_id, negocio_id))

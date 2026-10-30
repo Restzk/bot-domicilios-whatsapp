@@ -30,13 +30,15 @@ def _avisar(negocio, texto, imagen=None, resumen=None):
                                   negocio.get("plantilla_idioma", "es"), [resumen or texto.splitlines()[0]])
 
 
-def _lineas_entrega(zona, direccion, ubicacion, notas):
-    lineas = [f"  entrega: {zona}, {direccion}"]
+def _lineas_pedido(nombre, telefono, zona, direccion, ubicacion, notas, items):
+    """El cuerpo común de los avisos de pedido: cliente, entrega y productos.
+    items: [{"nombre": ..., "cantidad": ...}], igual que se guarda en la base."""
+    lineas = [f"  cliente: {nombre}  tel: {telefono}", f"  entrega: {zona}, {direccion}"]
     if ubicacion:
         lineas.append(f"  mapa: {link_mapa(ubicacion)}")
     if notas:
         lineas.append(f"  📝 NOTA: {notas}")
-    return lineas
+    return lineas + [f"  {it['cantidad']} x {it['nombre']}" for it in items]
 
 
 def nuevo_pedido(negocio, telefono, s):
@@ -47,10 +49,10 @@ def nuevo_pedido(negocio, telefono, s):
         pago = f"COBRAR AL ENTREGAR {valor}{texto_cambio(negocio, s)}"
     else:
         pago = f"{config.NOMBRE_PAGO[s['pago']]} {valor}  (PENDIENTE: no despachar hasta ver el pago)"
-    lineas = [f"🛵 [NUEVO PEDIDO #{s['pedido_id']}] {negocio['nombre']}",
-              f"  cliente: {s['nombre']}  tel: {telefono}"]
-    lineas += _lineas_entrega(zona["nombre"], s["direccion"], s.get("ubicacion"), s.get("notas"))
-    lineas += [f"  {cant} x {negocio['menu'][num]['nombre']}" for num, cant in s["carrito"].items()]
+    items = [{"nombre": negocio["menu"][num]["nombre"], "cantidad": cant} for num, cant in s["carrito"].items()]
+    lineas = [f"🛵 [NUEVO PEDIDO #{s['pedido_id']}] {negocio['nombre']}"]
+    lineas += _lineas_pedido(s["nombre"], telefono, zona["nombre"], s["direccion"],
+                             s.get("ubicacion"), s.get("notas"), items)
     lineas.append(f"  pago: {pago}")
     if s["pago"] == "transferencia":
         lineas.append(f"  Cuando veas la plata en tu cuenta escribe: pagado {s['pedido_id']}")
@@ -66,9 +68,8 @@ def pedido_pagado(negocio, pedido, tardio=False):
     if tardio:
         lineas.append("  OJO: el pago llegó con el pedido vencido, rechazado o cancelado. "
                       "Confirma con el cliente antes de despachar.")
-    lineas.append(f"  cliente: {pedido['nombre']}  tel: {pedido['telefono']}")
-    lineas += _lineas_entrega(pedido["zona"], pedido["direccion"], pedido["ubicacion"], pedido["notas"])
-    lineas += [f"  {it['cantidad']} x {it['nombre']}" for it in json.loads(pedido["items"])]
+    lineas += _lineas_pedido(pedido["nombre"], pedido["telefono"], pedido["zona"], pedido["direccion"],
+                             pedido["ubicacion"], pedido["notas"], json.loads(pedido["items"]))
     lineas.append(f"  total: {plata(pedido['total'])}  ({config.NOMBRE_PAGO[pedido['metodo_pago']]})")
     lineas.append(f"  Cuando salga el domiciliario escribe: salio {pedido['id']}")
     _avisar(negocio, "\n".join(lineas),

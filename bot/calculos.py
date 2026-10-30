@@ -8,11 +8,12 @@ def plata(n):
 
 
 def leer_valor(texto):
-    """'100000', '100.000', '$100.000' o '100 mil' -> 100000. Devuelve None si no hay número."""
-    digitos = re.sub(r"\D", "", texto)
-    if not digitos:
+    """'100000', '100.000', '$100.000' o '100 mil' -> 100000. Devuelve None si no hay número.
+    Solo toma el PRIMER número: "50 o 100 mil" no se convierte en 50.100.000, ni "$100.000,50" en 10.000.050."""
+    m = re.search(r"\d{1,3}(?:[.,]\d{3})+(?!\d)|\d+", texto)  # con separadores de miles, o dígitos seguidos
+    if not m:
         return None
-    valor = int(digitos)
+    valor = int(re.sub(r"\D", "", m.group()))
     if "mil" in texto.lower() and valor < 1000:
         valor *= 1000
     return valor
