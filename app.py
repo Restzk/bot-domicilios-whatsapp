@@ -1,0 +1,120 @@
+"""
+SERVIDOR (Flask): las puertas por las que entran los avisos de Meta y de Wompi.
+Local:       python app.py
+Producción:  gunicorn app:app   (ver README)
+"""
+import hashlib
+import hmac
+import logging
+import os
+
+from flask import Flask, request
+
+from bot import config, db, dueno, flujo, pagos, textos, whatsapp
+
+log = logging.getLogger("domicilios")
+
+
+def firma_meta_valida(cuerpo, header, secreto):
+    """Meta firma cada aviso con HMAC-SHA256 del cuerpo usando el App Secret de tu app
+    y lo manda en X-Hub-Signature-256 ("sha256=..."). Sin esto, cualquiera que conozca la URL
+    podría inventar mensajes: pedidos falsos o hacer que el bot escriba (y cobre) a cualquier número."""
+    if not secreto or not header or not header.startswith("sha256="):
+        return False
+    esperado = hmac.new(secreto.encode(), cuerpo, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(esperado, header[len("sha256="):])
+
+
+MAX_MENSAJES_POR_MINUTO = 20  # más que esto desde un número es spam o un bot
+
+
+def procesar_mensaje(phone_id, negocio_id, msg):
+    negocio = config.NEGOCIOS[negocio_id]
+    telefono = msg["from"]
+    if not db.mensaje_nuevo(msg["id"], telefono):
+        return  # Meta reenvió un mensaje que ya respondimos
+    soy_dueno = dueno.es_dueno(negocio, telefono)
+    if not soy_dueno and db.mensajes_recientes(telefono) > MAX_MENSAJES_POR_MINUTO:
+        log.warning("Demasiados mensajes de %s: se ignoran por un minuto", whatsapp._telefono_oculto(telefono))
+        return
+    if soy_dueno and msg["type"] == "text":
+        resultado = dueno.manejar(negocio_id, negocio, msg["text"]["body"])
+        if resultado:
+            respuesta, avisos = resultado
+            for tel_cliente, texto in avisos:
+                whatsapp.enviar(phone_id, tel_cliente, texto)
+            whatsapp.enviar(phone_id, telefono, respuesta)
+            return
+    if msg["type"] == "text":
+        respuesta = flujo.handle_message(negocio_id, msg["from"], msg["text"]["body"])
+    elif msg["type"] == "image":
+        respuesta = flujo.recibir_comprobante(negocio_id, msg["from"], msg["image"]["id"])
+    elif msg["type"] in ("reaction", "unsupported", "system"):
+        return  # un 👍 a un mensaje no necesita respuesta
+    else:
+        respuesta = "Por ahora solo entiendo mensajes de texto 🙏 Escribe *hola* para ver el menú."
+    whatsapp.enviar(phone_id, msg["from"], respuesta)
+
+
+def crear_app():
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 1 MB: los avisos de Meta y Wompi pesan unos pocos KB
+    VERIFY = os.environ.get("VERIFY_TOKEN")
+    APP_SECRET = os.environ.get("META_APP_SECRET")
+    if not VERIFY or not APP_SECRET:
+        log.warning("Faltan VERIFY_TOKEN o META_APP_SECRET: el webhook de WhatsApp rechazará todo.")
+
+    @app.get("/salud")  # para que el hosting o un monitor compruebe que el bot está vivo
+    def salud():
+        return "ok", 200
+
+    @app.get("/webhook")  # Meta llama aquí una vez para verificar tu servidor
+    def verificar():
+        token = request.args.get("hub.verify_token", "")
+        if (VERIFY and request.args.get("hub.mode") == "subscribe"
+                and hmac.compare_digest(token.encode(), VERIFY.encode())):
+            return request.args.get("hub.challenge", ""), 200
+        return "token inválido", 403
+
+    @app.post("/webhook")  # Meta llama aquí cada vez que un cliente escribe
+    def recibir():
+        if not firma_meta_valida(request.get_data(), request.headers.get("X-Hub-Signature-256"), APP_SECRET):
+            return "firma inválida", 401
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return "ok", 200
+        # Meta puede agrupar varios mensajes en un solo aviso: se recorren todos
+        for entry in data.get("entry") or []:
+            for change in entry.get("changes") or []:
+                value = change.get("value") or {}
+                phone_id = (value.get("metadata") or {}).get("phone_number_id")
+                negocio_id = whatsapp.negocio_por_phone_id(phone_id)
+                if negocio_id is None:
+                    continue  # número que no es de ningún negocio registrado
+                for msg in value.get("messages") or []:  # sin "messages": confirmaciones de lectura, etc.
+                    try:
+                        procesar_mensaje(phone_id, negocio_id, msg)
+                    except Exception:
+                        # Siempre 200: si respondemos error, Meta reintenta el mismo mensaje una y otra vez
+                        log.exception("Error procesando mensaje de WhatsApp")
+        return "ok", 200
+
+    @app.post("/webhook-pagos/<negocio_id>")  # Wompi llama aquí cada vez que cambia un pago
+    def webhook_pagos(negocio_id):
+        evento = request.get_json(silent=True)
+        if not isinstance(evento, dict):
+            return "", 400
+        codigo, resultado = pagos.procesar_evento_pago(negocio_id, evento, request.headers.get("X-Event-Checksum"))
+        if resultado:  # avisarle al cliente por WhatsApp
+            whatsapp.enviar(config.NEGOCIOS[negocio_id]["phone_id"], resultado["pedido"]["telefono"],
+                            textos.texto_resultado_pago(resultado))
+        return "", codigo  # Wompi reintenta si no recibe 200
+
+    return app
+
+
+app = crear_app()
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    app.run(port=5000)  # sin debug=True: el modo debug permite ejecutar código desde el navegador

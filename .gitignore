@@ -1,0 +1,36 @@
+# Llaves y contraseñas: NUNCA al repositorio
+.env
+.env.*
+!.env.example
+
+# Base de datos: tiene nombres, teléfonos y direcciones de clientes
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Copias de seguridad y exportaciones de pedidos
+backups/
+*.bak
+*.csv
+*.xlsx
+
+# Logs (pueden tener datos de clientes)
+*.log
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
