@@ -1,0 +1,201 @@
+"""
+FLUJO: la conversación. Es una máquina de estados:
+MENU -> CANTIDAD -> (de vuelta a MENU) -> NOMBRE -> ZONA -> DIRECCION -> PAGO
+    -> [EFECTIVO] -> CONFIRMAR -> FIN
+El estado de cada cliente se guarda en la base de datos, no en memoria.
+"""
+import re
+import uuid
+
+from . import config, db, horario, notificaciones, pagos, textos
+from .calculos import leer_valor, plata, subtotal, total
+
+MAX_TEXTO = 500       # nadie necesita más para pedir; corta mensajes gigantes
+MAX_NOMBRE = 60
+MAX_DIRECCION = 200
+MAX_POR_PRODUCTO = 20
+
+
+def nueva_sesion():
+    return {"estado": "MENU", "carrito": {}, "producto": None}
+
+
+def handle_message(negocio_id, telefono, texto, ahora=None):
+    """Recibe el mensaje del cliente y devuelve la respuesta del bot."""
+    negocio = config.NEGOCIOS[negocio_id]
+    ahora = ahora or horario.ahora_en(negocio)
+    texto = (texto or "")[:MAX_TEXTO]
+    pagos.expirar_pedidos_vencidos()
+
+    s = db.cargar_sesion(negocio_id, telefono)
+    respuesta, s = _procesar(negocio_id, negocio, telefono, texto, ahora, s)
+
+    if s is None:
+        db.borrar_sesion(negocio_id, telefono)
+    else:
+        db.guardar_sesion(negocio_id, telefono, s)
+    return respuesta
+
+
+def _crear_pedido(negocio_id, negocio, telefono, s):
+    """Guarda el pedido en la base de datos. Devuelve (pedido_id, referencia)."""
+    items = [{"nombre": negocio["menu"][n]["nombre"], "cantidad": c} for n, c in s["carrito"].items()]
+    referencia = f"{negocio_id}-{uuid.uuid4().hex[:10]}" if s["pago"] == "link" else None
+    estado = "CONTRA_ENTREGA" if s["pago"] == "efectivo" else "PENDIENTE"
+    pedido_id = db.crear_pedido(negocio_id, telefono, s["nombre"], s["direccion"],
+                                negocio["zonas"][s["zona"]]["nombre"], items,
+                                total(negocio, s), s["pago"], estado, referencia)
+    return pedido_id, referencia
+
+
+def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
+    """Aplica un mensaje a la conversación. Devuelve (respuesta, sesión).
+    Si la sesión devuelta es None, la conversación se borra."""
+    t = texto.strip().lower().strip("!¡?¿.,;: ")  # "Hola!" y "si." cuentan igual que "hola" y "si"
+    # Solo dígitos 0-9: isdigit() acepta "²" y luego int() revienta
+    es_numero = re.fullmatch(r"[0-9]{1,4}", t) is not None
+
+    # Inicio (o reinicio) de conversación: aquí se revisa el horario
+    if s is None or t in config.SALUDOS:
+        if not horario.esta_abierto(negocio, ahora):
+            return horario.mensaje_cerrado(negocio), None
+        if db.esta_pausado(negocio_id):  # el dueño escribió "pausa"
+            return (f"Hola 👋 Gracias por escribir a {negocio['nombre']}. En este momento no estamos recibiendo "
+                    f"pedidos por alta demanda 🙏 Intenta de nuevo en un rato."), None
+        return (f"¡Hola! 👋 Bienvenido a {negocio['nombre']}.\n\n" + textos.texto_menu(negocio),
+                nueva_sesion())
+
+    estado = s["estado"]
+
+    if estado == "MENU":
+        if t == "0":  # terminar de elegir productos
+            if not s["carrito"]:
+                return "Tu pedido está vacío. Elige al menos un producto.\n\n" + textos.texto_menu(negocio), s
+            if "nombre" in s:  # volvió desde ZONA a agregar productos: ya tenemos su nombre
+                s["estado"] = "ZONA"
+                return textos.texto_zonas(negocio), s
+            s["estado"] = "NOMBRE"
+            return "Perfecto. ¿A nombre de quién es el pedido?", s
+        if es_numero and int(t) in negocio["menu"]:
+            s["producto"] = int(t)
+            s["estado"] = "CANTIDAD"
+            return f"¿Cuántas unidades de *{negocio['menu'][int(t)]['nombre']}* quieres?", s
+        return ("No entendí 😅. Escribe el número de un producto, o *0* para terminar.\n\n"
+                + textos.texto_menu(negocio)), s
+
+    if estado == "CANTIDAD":
+        num = s["producto"]
+        ya_lleva = s["carrito"].get(num, 0)
+        if ya_lleva >= MAX_POR_PRODUCTO:
+            s["estado"] = "MENU"
+            return (f"Ya tienes {MAX_POR_PRODUCTO} de ese producto, que es el máximo por pedido. "
+                    "Escribe otro número, o *0* para terminar."), s
+        if es_numero and 1 <= int(t) and ya_lleva + int(t) <= MAX_POR_PRODUCTO:
+            s["carrito"][num] = ya_lleva + int(t)
+            s["estado"] = "MENU"
+            return "✅ Agregado. ¿Algo más? Escribe otro número, o *0* para terminar el pedido.", s
+        return f"Dime una cantidad válida (máximo {MAX_POR_PRODUCTO - ya_lleva}).", s
+
+    if estado == "NOMBRE":
+        nombre = " ".join(texto.split())  # sin saltos de línea ni espacios repetidos
+        if len(nombre) < 2:
+            return "Escribe tu nombre, por favor.", s
+        if len(nombre) > MAX_NOMBRE:
+            return f"El nombre es muy largo (máximo {MAX_NOMBRE} letras).", s
+        s["nombre"] = nombre.title()
+        s["estado"] = "ZONA"
+        return f"Gracias, {s['nombre']}.\n\n" + textos.texto_zonas(negocio), s
+
+    if estado == "ZONA":
+        if t in ("agregar", "mas", "más"):  # volver a sumar productos
+            s["estado"] = "MENU"
+            return ("Claro, sigue agregando. Escribe el número de un producto, o *0* para terminar.\n\n"
+                    + textos.texto_menu(negocio)), s
+        if es_numero and int(t) in negocio["zonas"]:
+            zona = negocio["zonas"][int(t)]
+            sub = subtotal(negocio, s)
+            if sub < zona["minimo"]:
+                return (f"Para {zona['nombre']} el pedido mínimo es {plata(zona['minimo'])} y llevas {plata(sub)}.\n"
+                        f"Elige otra zona, o escribe *agregar* para sumar más productos."), s
+            s["zona"] = int(t)
+            s["estado"] = "DIRECCION"
+            return f"Entregamos en {zona['nombre']} 👍 ¿Cuál es tu dirección? (calle, número y alguna referencia)", s
+        return "No entendí la zona.\n\n" + textos.texto_zonas(negocio), s
+
+    if estado == "DIRECCION":
+        direccion = " ".join(texto.split())
+        if len(direccion) < 6:
+            return "La dirección parece muy corta. Incluye calle, número y alguna referencia.", s
+        if len(direccion) > MAX_DIRECCION:
+            return f"La dirección es muy larga (máximo {MAX_DIRECCION} caracteres).", s
+        s["direccion"] = direccion
+        s["estado"] = "PAGO"
+        return textos.texto_pagos(negocio), s
+
+    if estado == "PAGO":
+        metodos = pagos.metodos_pago(negocio)
+        if es_numero and 1 <= int(t) <= len(metodos):
+            s["pago"] = metodos[int(t) - 1]
+            if s["pago"] == "efectivo":
+                s["estado"] = "EFECTIVO"
+                return (f"El total es {plata(total(negocio, s))}. ¿Con cuánto vas a pagar? "
+                        f"Así te llevamos el cambio. Escribe el valor, o *exacto*."), s
+            s["estado"] = "CONFIRMAR"
+            return textos.texto_resumen(negocio, s), s
+        return "No entendí.\n\n" + textos.texto_pagos(negocio), s
+
+    if estado == "EFECTIVO":
+        if t == "exacto":
+            s["paga_con"] = total(negocio, s)
+        else:
+            valor = leer_valor(texto)
+            if valor is None or valor < total(negocio, s):
+                return f"Escribe un valor igual o mayor al total ({plata(total(negocio, s))}), o *exacto*.", s
+            s["paga_con"] = valor
+        s["estado"] = "CONFIRMAR"
+        return textos.texto_resumen(negocio, s), s
+
+    if estado == "CONFIRMAR":
+        if t in ("si", "sí", "s"):
+            if not horario.esta_abierto(negocio, ahora):  # pudo cerrar mientras pedía
+                return ("Uy, acabamos de cerrar y no alcanzamos a tomar tu pedido 😔\n\n"
+                        + horario.mensaje_cerrado(negocio)), None
+            s["pedido_id"], s["referencia"] = _crear_pedido(negocio_id, negocio, telefono, s)
+            s["estado"] = "FIN"
+            if s["pago"] in ("efectivo", "transferencia"):
+                notificaciones.nuevo_pedido(negocio, telefono, s)
+            # Con link de pago la cocina se entera cuando Wompi confirma el pago (ver pagos.py)
+            return textos.texto_confirmacion(negocio, s), s
+        if t in ("no", "n"):
+            return "Pedido cancelado. Escribe *hola* para empezar de nuevo.", None
+        return "Responde *SI* para confirmar o *NO* para cancelar.", s
+
+    if estado == "FIN":  # el pedido ya fue creado
+        if s.get("pago") == "transferencia":
+            return ("Tu pedido está en espera de pago. Cuando pagues, envía la captura del "
+                    "comprobante por este chat (como imagen). Escribe *hola* para un pedido nuevo."), s
+        if s.get("pago") == "link":
+            estado_pago = db.estado_pedido(s["pedido_id"])
+            if estado_pago == "APROBADO":
+                return "✅ Tu pago ya está confirmado y tu pedido va en camino. Escribe *hola* para un pedido nuevo.", s
+            if estado_pago == "PENDIENTE":
+                return ("Seguimos esperando la confirmación de tu pago. Apenas llegue te avisamos por aquí. "
+                        "Si ya pagaste, puede tardar un par de minutos."), s
+            if estado_pago == "REVISAR":
+                return "Estamos revisando tu pago. El negocio se comunicará contigo en breve.", s
+            return "Tu pago no se completó. Escribe *hola* para hacer el pedido de nuevo.", None  # EXPIRADO o RECHAZADO
+        return "Escribe *hola* para hacer un nuevo pedido.", None
+
+    return "Escribe *hola* para hacer un nuevo pedido.", None  # estado desconocido: se reinicia
+
+
+def recibir_comprobante(negocio_id, telefono, media_id):
+    """Se llama cuando el cliente manda una imagen. Busca su transferencia pendiente en la base de datos.
+    Ojo: esto NO confirma el pago. Una persona del negocio debe verlo en su banco."""
+    negocio = config.NEGOCIOS[negocio_id]
+    pedido = db.transferencia_pendiente(negocio_id, telefono)
+    if pedido is None:
+        return "Gracias por la imagen. No tenemos un pago pendiente tuyo. Escribe *hola* para hacer un pedido."
+    db.guardar_comprobante(pedido["id"], media_id)
+    notificaciones.comprobante_recibido(negocio, pedido, media_id)
+    return "✅ Recibimos tu comprobante. El negocio lo verifica y te confirma el despacho."
