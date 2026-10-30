@@ -23,16 +23,7 @@ def pedir_con_link(telefono):
 
 def evento(referencia, estado, monto, secreto=EVENTOS, tx_id="1234-5678-90", ts=1760000000):
     """Aviso de Wompi firmado igual que lo firma Wompi."""
-    cadena = tx_id + estado + str(monto) + str(ts) + secreto
-    return {
-        "event": "transaction.updated",
-        "data": {"transaction": {"id": tx_id, "reference": referencia, "status": estado,
-                                 "amount_in_cents": monto, "currency": "COP"}},
-        "timestamp": ts,
-        "sent_at": "2026-10-23T19:05:00.000Z",
-        "signature": {"properties": ["transaction.id", "transaction.status", "transaction.amount_in_cents"],
-                      "checksum": hashlib.sha256(cadena.encode()).hexdigest()},
-    }
+    return pagos.armar_evento(referencia, estado, monto, secreto, tx_id, ts)
 
 
 class TestLinkDePago(unittest.TestCase):
