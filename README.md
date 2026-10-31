@@ -34,7 +34,7 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 - 🖥️ **Panel web** (`/panel`) para cada restaurante: pedidos con botones (pagado, salió, cancelar), resumen
   del día, pausa, y edición de menú, precios, agotados, zonas, horario y formas de pago, sin tocar código.
 - 🏪 **Varios restaurantes sin tocar código**: la configuración vive en la base de datos y se crea con `admin.py`.
-- 🔒 **Ley 1581 (habeas data)**: aviso de tratamiento de datos en el primer mensaje y comando
+- 🔒 **Ley 1581 (habeas data)**: aviso de tratamiento de datos al inicio de cada conversación y comando
   `borrar mis datos`, que anonimiza los pedidos del cliente sin alterar las ventas del resumen.
 - ⚡ Cola en segundo plano: el servidor le responde a Meta al instante y procesa los mensajes de cada
   cliente en orden.
@@ -56,8 +56,10 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 
 ```
 app.py                 servidor Flask (puertas de entrada de Meta y Wompi, y el panel web)
-admin.py               crear restaurantes, claves del panel, exportar/importar configuración
+admin.py               crear restaurantes, claves del panel, número de WhatsApp, exportar/importar
+respaldo.py            copia de seguridad diaria de la base de datos
 simulador.py           conversar con el bot desde la terminal
+Procfile               comando de arranque para el hosting
 bot/
   config.py            ajustes generales y el negocio de EJEMPLO (se copia a la base la primera vez)
   negocios.py          carga los negocios desde la base y los mantiene al día
@@ -89,16 +91,37 @@ python app.py                                    servidor local (puerto 5000)
 gunicorn app:app                                 servidor de producción (Linux)
 ```
 
+## Publicar en un hosting (Render, Railway o un VPS)
+
+El `Procfile` ya trae el comando de arranque: `gunicorn` con **1 proceso y 8 hilos**. Es lo adecuado para
+SQLite y para la cola en memoria (con varios procesos, cada uno tendría su propia cola).
+
+1. **Disco persistente**: crea un disco (Render: "Disk"; Railway: "Volume") montado, por ejemplo, en `/data`
+   y pon `DB_PATH=/data/pedidos.db`. **Sin esto, el hosting borra la base en cada reinicio.**
+2. **Variables de entorno**: todas las de la tabla de abajo. En el hosting pon además `PROXIES_CONFIABLES=1`
+   (el hosting pone 1 proxy delante del bot; sin esto, el bloqueo de claves del panel vería a todos con la
+   misma IP).
+3. **HTTPS**: Render y Railway lo dan solos. En un VPS usa Caddy o Nginx + Let's Encrypt.
+4. **Webhooks**: en Meta, `https://TU-DOMINIO/webhook`; en Wompi, `https://TU-DOMINIO/webhook-pagos/<negocio>`.
+5. **Copias de seguridad**: programa `python respaldo.py` una vez al día (Render: "Cron Job" con el mismo
+   disco; VPS: `crontab -e` → `0 4 * * * cd /ruta/del/bot && .venv/bin/python respaldo.py`). Pon
+   `RESPALDOS_DIR=/data/respaldos` para que las copias queden en el disco persistente. Cada cierto tiempo
+   descarga una copia a un lugar privado: si el disco del hosting se daña, se pierde junto con las copias.
+6. **Monitor**: crea una alerta gratuita en UptimeRobot que revise `https://TU-DOMINIO/salud` cada 5 minutos.
+7. **Restaurantes**: entra al servidor (Render: "Shell") y usa `python admin.py` (ver abajo).
+
 ## Agregar un restaurante (sin tocar código)
 
 ```
 python admin.py nuevo pizzeria-sol "Pizzería El Sol"     crea el negocio con datos de ejemplo
 python admin.py clave pizzeria-sol                       crea la clave de su panel web
+python admin.py telefono pizzeria-sol 1234567890         conecta su número de WhatsApp (phone_id de Meta)
 python admin.py exportar pizzeria-sol > sol.json         (opcional) revisar o editar toda su configuración
 python admin.py importar pizzeria-sol sol.json           (opcional) aplicar un JSON editado
 ```
 
-1. Con `exportar` / `importar` pon el `phone_id` de su número de WhatsApp (por seguridad no se edita desde el panel).
+1. El `phone_id` (número de WhatsApp) solo se cambia con `admin.py telefono`, que rechaza un número que ya use
+   otro restaurante. Por seguridad no se edita desde el panel.
 2. En el hosting agrega sus llaves de Wompi con el prefijo que muestra `admin.py negocios`:
    `PIZZERIA_SOL_WOMPI_PUBLIC`, `PIZZERIA_SOL_WOMPI_INTEGRITY`, `PIZZERIA_SOL_WOMPI_EVENTS`.
 3. En Wompi, URL de eventos: `https://TU-DOMINIO/webhook-pagos/pizzeria-sol`.
@@ -132,6 +155,8 @@ Copia `.env.example` como `.env` y llénalo (en el hosting se ponen como variabl
 | `GRAPH_VERSION` | versión de la API de Meta (por defecto `v23.0`) |
 | `PANEL_SECRET_KEY` | texto largo y aleatorio para firmar las sesiones del panel web (sin ella el panel queda apagado) |
 | `PANEL_COOKIE_SEGURA` | `1` (por defecto): la cookie del panel solo viaja por HTTPS. Ponlo en `0` solo para probar en tu PC |
+| `PROXIES_CONFIABLES` | cuántos proxies hay delante del bot: `1` en Render/Railway, `0` (por defecto) en tu PC |
+| `RESPALDOS_DIR` / `RESPALDOS_A_GUARDAR` | carpeta de las copias de seguridad (por defecto `respaldos/`) y cuántas guardar (14) |
 | `<PREFIJO>_WOMPI_PUBLIC` / `_INTEGRITY` / `_EVENTS` | llaves de Wompi de cada negocio (ej: `DONMARIO_WOMPI_PUBLIC`) |
 | `DONMARIO_PHONE_ID`, `DONMARIO_DUENO_TEL`, `DONMARIO_PLANTILLA_AVISO`, `DONMARIO_POLITICA_URL` | solo para el negocio de ejemplo: se copian a la base la primera vez que arranca; después se cambian en el panel |
 

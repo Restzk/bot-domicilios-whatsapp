@@ -28,9 +28,10 @@ def hablar(negocio_id, telefono, mensajes):
 
 
 class TestPrivacidad(unittest.TestCase):
-    def test_aviso_solo_en_el_primer_mensaje(self):
+    def test_aviso_al_inicio_de_cada_conversacion(self):
         self.assertIn("borrar mis datos", conversar("p-aviso", ["hola"]))
-        self.assertNotIn("borrar mis datos", conversar("p-aviso", ["hola"]))
+        self.assertIn("borrar mis datos", conversar("p-aviso", ["hola"]))      # también al reiniciar
+        self.assertNotIn("borrar mis datos", conversar("p-aviso", ["1"]))      # no en cada mensaje
 
     def test_borrar_datos_anonimiza_sin_cambiar_las_ventas(self):
         demo = {**config.NEGOCIOS["don-mario"], "nombre": "Demo Borrado", "dueno_telefono": None}
@@ -92,7 +93,8 @@ class TestNegociosEnLaBase(unittest.TestCase):
 
 class TestPanel(unittest.TestCase):
     def setUp(self):
-        panel._fallos.clear()
+        with db.db() as con:
+            con.execute("DELETE FROM intentos_panel")
         self.c = crear_app().test_client()
 
     def entrar(self, negocio_id, clave=CLAVE):
@@ -113,12 +115,38 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertIn("Pedidos por atender", self.c.get("/panel/").get_data(as_text=True))
 
-    def test_bloqueo_por_intentos(self):
+    def test_bloqueo_por_intentos_desde_una_ip(self):
         negocio_de_prueba("pn-bloqueo")
-        for _ in range(panel.INTENTOS_MAX):
+        for _ in range(panel.INTENTOS_MAX_IP):
             self.entrar("pn-bloqueo", "mala")
         r, _ = self.entrar("pn-bloqueo")  # ni con la clave buena
         self.assertEqual(r.status_code, 429)
+
+    def test_bloqueo_por_negocio_aunque_cambie_la_ip(self):
+        negocio_de_prueba("pn-bloqueo-neg")
+        for i in range(panel.INTENTOS_MAX_NEGOCIO):  # atacante que cambia de IP en cada intento
+            cliente = crear_app().test_client()
+            cliente.get("/panel/entrar", environ_base={"REMOTE_ADDR": f"10.0.0.{i}"})
+            with cliente.session_transaction() as s:
+                csrf = s["csrf"]
+            cliente.post("/panel/entrar", data={"negocio": "pn-bloqueo-neg", "clave": "mala", "csrf": csrf},
+                         environ_base={"REMOTE_ADDR": f"10.0.0.{i}"})
+        r, _ = self.entrar("pn-bloqueo-neg")
+        self.assertEqual(r.status_code, 429)
+
+    def test_con_proxy_se_usa_la_ip_real_del_visitante(self):
+        negocio_de_prueba("pn-proxy")
+        with mock.patch.dict("os.environ", {"PROXIES_CONFIABLES": "1"}):
+            app = crear_app()
+        for i in range(panel.INTENTOS_MAX_IP):  # 5 visitantes distintos detrás del mismo proxy
+            c = app.test_client()
+            c.get("/panel/entrar")
+            with c.session_transaction() as s:
+                csrf = s["csrf"]
+            c.post("/panel/entrar", data={"negocio": f"otro-{i}", "clave": "mala", "csrf": csrf},
+                   headers={"X-Forwarded-For": f"200.1.1.{i}"})
+        r, _ = self.entrar("pn-proxy")  # un visitante más, con otra IP real: no debe quedar bloqueado
+        self.assertEqual(r.status_code, 302)
 
     def test_formulario_sin_csrf_se_rechaza(self):
         negocio_de_prueba("pn-csrf")

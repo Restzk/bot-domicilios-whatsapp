@@ -106,13 +106,8 @@ def iniciar_db():
                 producto     INTEGER NOT NULL,   -- número del producto en el menú
                 PRIMARY KEY (negocio_id, producto)
             )""")
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS avisos_privacidad (
-                negocio_id   TEXT NOT NULL,      -- a quién ya se le mostró el aviso de tratamiento de datos
-                telefono     TEXT NOT NULL,
-                fecha        TEXT NOT NULL,
-                PRIMARY KEY (negocio_id, telefono)
-            )""")
+        # El aviso de datos ahora sale en cada conversación: esta tabla (con teléfonos) ya no se necesita
+        con.execute("DROP TABLE IF EXISTS avisos_privacidad")
         con.execute("""
             CREATE TABLE IF NOT EXISTS negocios (
                 id           TEXT PRIMARY KEY,   -- "don-mario"
@@ -124,6 +119,12 @@ def iniciar_db():
                 negocio_id   TEXT PRIMARY KEY,   -- cada restaurante entra al panel web con su clave
                 clave_hash   TEXT NOT NULL       -- nunca la clave en texto: solo su hash
             )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS intentos_panel (
+                clave        TEXT NOT NULL,      -- "ip:1.2.3.4" o "negocio:don-mario"
+                momento      TEXT NOT NULL       -- cuándo falló la clave
+            )""")
+        con.execute("CREATE INDEX IF NOT EXISTS intentos_por_clave ON intentos_panel (clave, momento)")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
         for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT"):
             _agregar_columna(con, "pedidos", columna)
@@ -164,14 +165,6 @@ def mensajes_recientes(telefono, segundos=60):
 
 
 # ---------------------------------------------------------------- privacidad (Ley 1581)
-def primer_contacto(negocio_id, telefono):
-    """True solo la primera vez que este número le escribe a este negocio (para mostrar el aviso de datos)."""
-    with db() as con:
-        cur = con.execute("INSERT OR IGNORE INTO avisos_privacidad (negocio_id, telefono, fecha) VALUES (?, ?, ?)",
-                          (negocio_id, telefono, ahora_utc()))
-        return cur.rowcount == 1
-
-
 def tiene_pedido_activo(negocio_id, telefono):
     """¿Hay un pedido de este cliente que el negocio todavía necesita (pago por verificar, o sin entregar
     en las últimas 12 horas)? Mientras exista, no se pueden borrar sus datos."""
@@ -193,7 +186,6 @@ def borrar_datos_cliente(negocio_id, telefono):
             "UPDATE pedidos SET telefono=?, nombre='(borrado)', direccion='(borrado)', ubicacion=NULL, notas=NULL,"
             " comprobante=NULL WHERE negocio_id=? AND telefono=?", (anonimo, negocio_id, telefono))
         con.execute("DELETE FROM sesiones WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
-        con.execute("DELETE FROM avisos_privacidad WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
         con.execute("DELETE FROM mensajes WHERE telefono=?", (telefono,))
         return cur.rowcount
 
@@ -231,6 +223,24 @@ def clave_panel(negocio_id):
     with db() as con:
         fila = con.execute("SELECT clave_hash FROM usuarios_panel WHERE negocio_id=?", (negocio_id,)).fetchone()
     return fila["clave_hash"] if fila else None
+
+
+def registrar_intento_fallido(*claves):
+    ahora = ahora_utc()
+    with db() as con:
+        con.executemany("INSERT INTO intentos_panel (clave, momento) VALUES (?, ?)", [(c, ahora) for c in claves])
+        con.execute("DELETE FROM intentos_panel WHERE momento < ?", (hace_utc(days=1),))  # no crece sin fin
+
+
+def intentos_fallidos(clave, segundos):
+    with db() as con:
+        return con.execute("SELECT COUNT(*) FROM intentos_panel WHERE clave=? AND momento >= ?",
+                           (clave, hace_utc(seconds=segundos))).fetchone()[0]
+
+
+def borrar_intentos(*claves):
+    with db() as con:
+        con.executemany("DELETE FROM intentos_panel WHERE clave=?", [(c,) for c in claves])
 
 
 # ---------------------------------------------------------------- pausa

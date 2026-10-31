@@ -13,6 +13,7 @@
 
 # Copias de seguridad y exportaciones de pedidos
 backups/
+respaldos/
 *.bak
 *.csv
 *.xlsx

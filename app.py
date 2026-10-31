@@ -9,6 +9,7 @@ import logging
 import os
 
 from flask import Flask, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from bot import cola, config, db, dueno, flujo, negocios, pagos, panel, textos, whatsapp
 
@@ -63,6 +64,12 @@ def procesar_mensaje(phone_id, negocio_id, msg):
 def crear_app():
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 1 MB: los avisos de Meta y Wompi pesan unos pocos KB
+    # En Render, Railway, etc. las visitas llegan a través de un proxy: sin esto, todas parecerían venir de la
+    # misma IP (la del proxy). Solo se confía en tantos proxies como diga PROXIES_CONFIABLES (0 en tu PC):
+    # si se confiara de más, un atacante podría inventarse la IP con la cabecera X-Forwarded-For.
+    proxies = int(os.environ.get("PROXIES_CONFIABLES", "0"))
+    if proxies:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxies, x_proto=proxies)
     VERIFY = os.environ.get("VERIFY_TOKEN")
     APP_SECRET = os.environ.get("META_APP_SECRET")
     if not VERIFY or not APP_SECRET:

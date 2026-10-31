@@ -3,11 +3,11 @@ PANEL WEB: la página donde cada restaurante ve sus pedidos y cambia menú, prec
   https://TU-DOMINIO/panel        (la clave se crea con: python admin.py clave <negocio>)
 
 Seguridad:
-- Claves guardadas solo como hash (werkzeug), y bloqueo tras varios intentos fallidos.
+- Claves guardadas solo como hash (werkzeug), y bloqueo tras varios intentos fallidos por IP y por negocio.
 - Cookie de sesión firmada con PANEL_SECRET_KEY, solo por HTTPS, inaccesible para JavaScript.
 - Cada formulario lleva un token anti-CSRF: otra página no puede enviar formularios en nombre del dueño.
 - Cada restaurante solo ve y toca lo suyo (el negocio sale de la sesión, nunca de la URL).
-- El phone_id de WhatsApp y el prefijo de las llaves NO se editan aquí (solo con admin.py): si un dueño
+- El phone_id de WhatsApp y el prefijo de las llaves NO se editan aquí (solo con admin.py telefono): si un dueño
   pudiera cambiarlos, podría quedarse con los mensajes de otro restaurante.
 Sin PANEL_SECRET_KEY el panel queda apagado.
 """
@@ -16,20 +16,20 @@ import json
 import os
 import re
 import secrets
-import time
 from datetime import timedelta
 from functools import wraps
 
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for)
 from werkzeug.security import check_password_hash
 
-from . import config, db, dueno, negocios
+from . import config, db, dueno, negocios, pagos
 from .calculos import plata
 
 bp = Blueprint("panel", __name__, url_prefix="/panel", template_folder="plantillas")
-INTENTOS_MAX = 5              # intentos fallidos de clave permitidos...
-VENTANA_INTENTOS = 15 * 60    # ...en esta cantidad de segundos, por dirección IP
-_fallos = {}                  # ip -> [momentos de cada intento fallido]
+VENTANA_INTENTOS = 15 * 60     # los intentos fallidos se cuentan en esta ventana (segundos)
+INTENTOS_MAX_IP = 5            # por dirección IP: frena a quien prueba claves desde un lugar
+INTENTOS_MAX_NEGOCIO = 10      # por negocio: frena a quien ataca un restaurante desde muchas IP
+                               # (más alto, para que un atacante no deje sin panel al dueño tan fácil)
 ACCIONES = ("pagado", "rechazar", "salio", "cancelar")
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
@@ -89,30 +89,31 @@ def requiere_entrar(vista):
     return envoltura
 
 
-def _bloqueado(ip):
-    ahora = time.monotonic()
-    _fallos[ip] = [t for t in _fallos.get(ip, []) if ahora - t < VENTANA_INTENTOS]
-    return len(_fallos[ip]) >= INTENTOS_MAX
+def _bloqueado(clave_ip, clave_negocio):
+    """Los intentos se guardan en la base (no en memoria) para que todos los procesos del servidor
+    cuenten los mismos, y la IP es la real del visitante gracias a ProxyFix (ver app.py)."""
+    return (db.intentos_fallidos(clave_ip, VENTANA_INTENTOS) >= INTENTOS_MAX_IP
+            or db.intentos_fallidos(clave_negocio, VENTANA_INTENTOS) >= INTENTOS_MAX_NEGOCIO)
 
 
 # ---------------------------------------------------------------- entrar / salir
 @bp.route("/entrar", methods=["GET", "POST"])
 def entrar():
     if request.method == "POST":
-        ip = request.remote_addr or "?"
-        if _bloqueado(ip):
+        negocio_id = request.form.get("negocio", "").strip().lower()[:60]
+        clave_ip, clave_negocio = f"ip:{request.remote_addr or '?'}", f"negocio:{negocio_id}"
+        if _bloqueado(clave_ip, clave_negocio):
             flash("Demasiados intentos. Espera 15 minutos.")
             return render_template("panel/entrar.html"), 429
-        negocio_id = request.form.get("negocio", "").strip().lower()
         clave_hash = db.clave_panel(negocio_id)
         if clave_hash and check_password_hash(clave_hash, request.form.get("clave", "")):
-            _fallos.pop(ip, None)
+            db.borrar_intentos(clave_ip, clave_negocio)
             session.clear()  # sesión nueva al entrar: evita reusar una sesión anterior
             session.permanent = True
             session["negocio_id"] = negocio_id
             session["csrf"] = secrets.token_urlsafe(32)
             return redirect(url_for("panel.inicio"))
-        _fallos.setdefault(ip, []).append(time.monotonic())
+        db.registrar_intento_fallido(clave_ip, clave_negocio)
         flash("Negocio o clave incorrectos.")  # mismo mensaje en ambos casos: no revela qué negocios existen
     return render_template("panel/entrar.html")
 
@@ -127,6 +128,7 @@ def salir():
 @bp.get("/")
 @requiere_entrar
 def inicio(negocio_id, negocio):
+    pagos.expirar_pedidos_vencidos()  # que no aparezcan como pendientes links que ya vencieron
     return render_template("panel/pedidos.html", negocio=negocio, pedidos=db.pedidos_por_atender(negocio_id, 50),
                            pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
                            acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO)

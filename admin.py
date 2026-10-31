@@ -4,13 +4,14 @@ ADMIN: tareas del dueño del bot (tú), desde la terminal.
   python admin.py nuevo pizzeria-sol "Pizzería El Sol"
                                                    crea un restaurante con datos de ejemplo
   python admin.py clave pizzeria-sol               crea o cambia la clave del panel web de ese restaurante
+  python admin.py telefono pizzeria-sol 1234567890 conecta su número de WhatsApp (el "phone_id" que da Meta)
   python admin.py exportar pizzeria-sol            imprime su configuración (JSON) para revisarla o editarla
   python admin.py importar pizzeria-sol datos.json reemplaza su configuración por la de un archivo JSON
 Después de crear un restaurante: pon sus llaves de Wompi en las variables de entorno
 <PREFIJO>_WOMPI_PUBLIC / _INTEGRITY / _EVENTS y entra al panel para cambiar menú, zonas y horario.
 """
+import copy
 import getpass
-import json
 import re
 import sys
 
@@ -52,6 +53,27 @@ def clave(negocio_id):
     print("Listo. Entrega la clave al restaurante por un canal privado.")
 
 
+def _dueno_del_numero(phone_id, excepto):
+    """El otro negocio que ya usa este phone_id, o None. Dos negocios con el mismo número harían que los
+    mensajes de los clientes de uno le lleguen al otro."""
+    return next((nid for nid, n in config.NEGOCIOS.items() if nid != excepto and phone_id and n["phone_id"] == phone_id),
+                None)
+
+
+def telefono(negocio_id, phone_id):
+    if negocio_id not in config.NEGOCIOS:
+        sys.exit(f"No existe el negocio {negocio_id}.")
+    if not re.fullmatch(r"[0-9]{6,30}", phone_id):
+        sys.exit("El phone_id son solo números (cópialo de Meta: WhatsApp → Configuración de la API).")
+    otro = _dueno_del_numero(phone_id, negocio_id)
+    if otro:
+        sys.exit(f"Ese número ya está conectado al negocio {otro}. No se cambió nada.")
+    datos = copy.deepcopy(config.NEGOCIOS[negocio_id])
+    datos["phone_id"] = phone_id
+    negocios.guardar(negocio_id, datos)
+    print(f"Listo: {negocio_id} recibe los mensajes del phone_id {phone_id}.")
+
+
 def exportar(negocio_id):
     if negocio_id not in config.NEGOCIOS:
         sys.exit(f"No existe el negocio {negocio_id}.")
@@ -64,12 +86,15 @@ def importar(negocio_id, ruta):
     for campo in ("nombre", "menu", "zonas", "horario", "pagos"):
         if campo not in datos:
             sys.exit(f"Al archivo le falta el campo '{campo}'.")
+    otro = _dueno_del_numero(datos.get("phone_id"), negocio_id)
+    if otro:
+        sys.exit(f"El phone_id del archivo ya está conectado al negocio {otro}. No se cambió nada.")
     negocios.guardar(negocio_id, datos)
     print(f"Configuración de {negocio_id} actualizada.")
 
 
 if __name__ == "__main__":
-    comandos = {"negocios": (listar, 0), "nuevo": (nuevo, 2), "clave": (clave, 1),
+    comandos = {"negocios": (listar, 0), "nuevo": (nuevo, 2), "clave": (clave, 1), "telefono": (telefono, 2),
                 "exportar": (exportar, 1), "importar": (importar, 2)}
     if len(sys.argv) < 2 or sys.argv[1] not in comandos or len(sys.argv) - 2 != comandos[sys.argv[1]][1]:
         sys.exit(__doc__)

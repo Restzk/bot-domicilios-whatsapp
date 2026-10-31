@@ -20,7 +20,7 @@ import re
 from collections import Counter
 from datetime import timedelta, timezone
 
-from . import cola, config, db, horario, notificaciones, textos, whatsapp
+from . import cola, config, db, horario, notificaciones, pagos, textos, whatsapp
 from .calculos import plata
 
 AYUDA = ("🔧 *Comandos del dueño*\n"
@@ -54,11 +54,13 @@ def manejar(negocio_id, negocio, texto, ahora=None):
     if t in ("ayuda", "comandos"):
         return AYUDA, []
     if t == "pedidos":
+        pagos.expirar_pedidos_vencidos()  # que no aparezcan como pendientes links que ya vencieron
         return _listar(negocio_id), []
     if t == "menu":
         return "Así ven el menú tus clientes:\n\n" + textos.texto_menu(negocio, db.agotados(negocio_id)), []
     m = re.fullmatch(r"resumen(?: (hoy|semana|mes))?", t)
     if m:
+        pagos.expirar_pedidos_vencidos()
         return resumen(negocio_id, negocio, m.group(1) or "hoy", ahora), []
     if t == "pausa":
         db.pausar(negocio_id, True)

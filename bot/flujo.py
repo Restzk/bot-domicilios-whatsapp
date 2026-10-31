@@ -158,8 +158,9 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if db.esta_pausado(negocio_id):  # el dueño escribió "pausa"
             return (f"Hola 👋 Gracias por escribir a {negocio['nombre']}. En este momento no estamos recibiendo "
                     f"pedidos por alta demanda 🙏 Intenta de nuevo en un rato."), None
-        aviso = textos.texto_aviso_privacidad(negocio) if db.primer_contacto(negocio_id, telefono) else ""
-        return (f"¡Hola! 👋 Bienvenido a {negocio['nombre']}.\n\n{aviso}" + _menu(negocio_id, negocio),
+        # El aviso de tratamiento de datos (Ley 1581) va al inicio de cada conversación
+        return (f"¡Hola! 👋 Bienvenido a {negocio['nombre']}.\n\n{textos.texto_aviso_privacidad(negocio)}"
+                + _menu(negocio_id, negocio),
                 nueva_sesion())
 
     cambio = _ajustar_a_cambios_del_menu(negocio_id, negocio, s)
