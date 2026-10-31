@@ -91,6 +91,14 @@ python app.py                                    servidor local (puerto 5000)
 gunicorn app:app                                 servidor de producción (Linux)
 ```
 
+## Pruebas automáticas y librerías
+
+- Cada vez que se sube un cambio a GitHub, las pruebas corren solas (pestaña **Actions** del repositorio,
+  archivo `.github/workflows/pruebas.yml`) en Python 3.12 y 3.14. Si algo se rompe, el commit queda con una ❌
+  y GitHub te avisa por correo. **No publiques en el hosting una versión con ❌.**
+- `requirements.txt` tiene versiones **exactas** (`==`): el hosting instala siempre lo mismo que se probó.
+  Para actualizar una librería: cambia su versión, corre las pruebas, y solo si pasan sube el cambio.
+
 ## Publicar en un hosting (Render, Railway o un VPS)
 
 El `Procfile` ya trae el comando de arranque: `gunicorn` con **1 proceso y 8 hilos**. Es lo adecuado para

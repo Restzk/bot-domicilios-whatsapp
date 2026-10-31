@@ -20,7 +20,7 @@ from datetime import timedelta
 from functools import wraps
 
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for)
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import config, db, dueno, negocios, pagos
 from .calculos import plata
@@ -32,6 +32,7 @@ INTENTOS_MAX_NEGOCIO = 10      # por negocio: frena a quien ataca un restaurante
                                # (más alto, para que un atacante no deje sin panel al dueño tan fácil)
 ACCIONES = ("pagado", "rechazar", "salio", "cancelar")
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+_HASH_FALSO = generate_password_hash(secrets.token_urlsafe(16))  # para negocios que no existen (ver entrar)
 
 
 def registrar(app):
@@ -64,6 +65,9 @@ def cabeceras(respuesta):
     respuesta.headers["X-Content-Type-Options"] = "nosniff"
     respuesta.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'"
     respuesta.headers["Cache-Control"] = "no-store"  # los pedidos tienen datos personales
+    if current_app.config.get("SESSION_COOKIE_SECURE"):
+        # El navegador recuerda por un año que este sitio va solo por HTTPS (nunca baja a HTTP sin cifrar)
+        respuesta.headers["Strict-Transport-Security"] = "max-age=31536000"
     return respuesta
 
 
@@ -79,11 +83,18 @@ def _fromjson(texto):
     return json.loads(texto)
 
 
+def _huella(clave_hash):
+    """Un pedacito del hash de la clave, guardado en la sesión: si la clave cambia, la sesión deja de valer."""
+    return clave_hash[-16:] if clave_hash else None
+
+
 def requiere_entrar(vista):
     @wraps(vista)
     def envoltura(*args, **kwargs):
         negocio_id = session.get("negocio_id")
-        if negocio_id not in config.NEGOCIOS:
+        # Si cambiaron la clave del restaurante (p. ej. se fue un empleado), las sesiones viejas se cierran solas
+        if negocio_id not in config.NEGOCIOS or session.get("huella") != _huella(db.clave_panel(negocio_id)):
+            session.clear()
             return redirect(url_for("panel.entrar"))
         return vista(negocio_id, config.NEGOCIOS[negocio_id], *args, **kwargs)
     return envoltura
@@ -106,11 +117,15 @@ def entrar():
             flash("Demasiados intentos. Espera 15 minutos.")
             return render_template("panel/entrar.html"), 429
         clave_hash = db.clave_panel(negocio_id)
-        if clave_hash and check_password_hash(clave_hash, request.form.get("clave", "")):
+        # Se compara siempre contra algún hash, exista o no el negocio: así la respuesta tarda lo mismo y
+        # nadie puede adivinar qué negocios existen midiendo el tiempo
+        clave_ok = check_password_hash(clave_hash or _HASH_FALSO, request.form.get("clave", ""))
+        if clave_hash and clave_ok:
             db.borrar_intentos(clave_ip, clave_negocio)
             session.clear()  # sesión nueva al entrar: evita reusar una sesión anterior
             session.permanent = True
             session["negocio_id"] = negocio_id
+            session["huella"] = _huella(clave_hash)
             session["csrf"] = secrets.token_urlsafe(32)
             return redirect(url_for("panel.inicio"))
         db.registrar_intento_fallido(clave_ip, clave_negocio)
@@ -140,7 +155,10 @@ def accion_pedido(negocio_id, negocio, pedido_id, accion):
     if accion not in ACCIONES:
         abort(404)
     # Mismas reglas que los comandos por WhatsApp: una sola lógica para los dos paneles
-    respuesta, avisos = dueno.manejar(negocio_id, negocio, f"{accion} {pedido_id}")
+    resultado = dueno.manejar(negocio_id, negocio, f"{accion} {pedido_id}")
+    if resultado is None:  # número de pedido fuera de rango (manejar no lo reconoce como comando)
+        abort(404)
+    respuesta, avisos = resultado
     dueno.enviar_avisos(negocio, avisos)
     flash(respuesta)
     return redirect(url_for("panel.inicio"))

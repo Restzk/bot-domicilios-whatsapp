@@ -62,9 +62,12 @@ def cargar():
             n.setdefault("prefijo_env", prefijo_por_defecto(nid))
             db.guardar_negocio(nid, a_json(n), _nueva_version())
         filas, _version = db.negocios_guardados()
-    # Se reemplaza el contenido del mismo diccionario: todos los módulos que lo importaron ven el cambio
-    config.NEGOCIOS.clear()
-    config.NEGOCIOS.update({nid: desde_json(datos) for nid, datos in filas})
+    # Se actualiza el mismo diccionario (todos los módulos que lo importaron ven el cambio) SIN vaciarlo antes:
+    # con varios hilos, un mensaje que llegara justo entre un clear() y un update() no encontraría su negocio.
+    nuevos = {nid: desde_json(datos) for nid, datos in filas}
+    config.NEGOCIOS.update(nuevos)
+    for nid in [n for n in config.NEGOCIOS if n not in nuevos]:
+        config.NEGOCIOS.pop(nid, None)
 
 
 def refrescar():

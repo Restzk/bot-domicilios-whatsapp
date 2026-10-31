@@ -1,0 +1,37 @@
+# Corre las pruebas automáticamente en GitHub cada vez que se sube un cambio.
+# Si algo se rompe, GitHub lo marca con una ❌ en el commit y te avisa por correo.
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:   # botón "Run workflow" para correrlas a mano desde la pestaña Actions
+
+permissions:
+  contents: read       # solo lee el código: no puede cambiar nada del repositorio
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.12: la que suelen usar los hostings. 3.14: la de tu PC.
+        python-version: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # no deja el token de GitHub guardado durante las pruebas
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Instalar dependencias (versiones fijas)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip check
+      - name: Correr las pruebas
+        run: python -m unittest discover -s tests -t . -v

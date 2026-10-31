@@ -82,6 +82,21 @@ class TestNegociosEnLaBase(unittest.TestCase):
         negocios.refrescar()
         self.assertEqual(config.NEGOCIOS["n-refresco"]["nombre"], "Nombre nuevo")
 
+    def test_recargar_nunca_deja_la_lista_vacia(self):
+        vistos = []
+        original_update = dict.update
+
+        class Espia(dict):  # registra cuántos negocios hay en cada paso de la recarga
+            def update(self, *a, **k):
+                vistos.append(len(self))
+                original_update(self, *a, **k)
+
+        espia = Espia(config.NEGOCIOS)
+        with mock.patch.object(config, "NEGOCIOS", espia):
+            negocios.cargar()
+        self.assertTrue(all(n > 0 for n in vistos))  # antes había un clear() que la dejaba en 0
+        self.assertIn("don-mario", espia)
+
     def test_borran_un_producto_mientras_el_cliente_pide(self):
         n = negocio_de_prueba("n-cambia", con_clave=False)
         n = {**n, "menu": {1: {"nombre": "Arepa", "precio": 20000}, 2: {"nombre": "Jugo", "precio": 5000}}}
@@ -197,6 +212,23 @@ class TestPanel(unittest.TestCase):
             self.c.post(f"/panel/pedidos/{pid}/pagado", data={"csrf": csrf})
         self.assertEqual(db.estado_pedido(pid), "APROBADO")
         self.assertIn("pn-cliente", [c.args[1] for c in enviar.call_args_list])  # se avisó al cliente
+
+    def test_cambiar_la_clave_cierra_las_sesiones_abiertas(self):
+        negocio_de_prueba("pn-sesion")
+        self.entrar("pn-sesion")
+        self.assertEqual(self.c.get("/panel/").status_code, 200)
+        db.guardar_clave_panel("pn-sesion", generate_password_hash("otra-clave-nueva-123"))  # se fue un empleado
+        self.assertEqual(self.c.get("/panel/").status_code, 302)  # su sesión ya no sirve
+
+    def test_numero_de_pedido_gigante_no_rompe_el_panel(self):
+        negocio_de_prueba("pn-gigante")
+        _, csrf = self.entrar("pn-gigante")
+        self.assertEqual(self.c.post("/panel/pedidos/99999999999999/pagado", data={"csrf": csrf}).status_code, 404)
+
+    def test_negocio_inexistente_tambien_compara_la_clave(self):
+        with mock.patch("bot.panel.check_password_hash", return_value=False) as comparar:
+            self.entrar("negocio-que-no-existe", "lo-que-sea")
+        comparar.assert_called_once()  # mismo trabajo (y tiempo) que con un negocio real
 
     def test_un_negocio_no_ve_pedidos_de_otro(self):
         conversar("pn-ajeno", ["hola", "3", "2", "0", "ana", "1", "Calle 10 #5-20", "2", "si"])

@@ -84,7 +84,8 @@ def crear_app():
         token = request.args.get("hub.verify_token", "")
         if (VERIFY and request.args.get("hub.mode") == "subscribe"
                 and hmac.compare_digest(token.encode(), VERIFY.encode())):
-            return request.args.get("hub.challenge", ""), 200
+            # Texto plano: el challenge se devuelve tal cual y nunca debe interpretarse como página web
+            return request.args.get("hub.challenge", ""), 200, {"Content-Type": "text/plain; charset=utf-8"}
         return "token inválido", 403
 
     @app.post("/webhook")  # Meta llama aquí cada vez que un cliente escribe
