@@ -19,6 +19,7 @@ Estado de entrega (columna "entrega"):
   EN_CAMINO       el dueño escribió "salio 12"
   CANCELADO       el dueño escribió "cancelar 12"
 """
+import hashlib
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -105,6 +106,24 @@ def iniciar_db():
                 producto     INTEGER NOT NULL,   -- número del producto en el menú
                 PRIMARY KEY (negocio_id, producto)
             )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS avisos_privacidad (
+                negocio_id   TEXT NOT NULL,      -- a quién ya se le mostró el aviso de tratamiento de datos
+                telefono     TEXT NOT NULL,
+                fecha        TEXT NOT NULL,
+                PRIMARY KEY (negocio_id, telefono)
+            )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS negocios (
+                id           TEXT PRIMARY KEY,   -- "don-mario"
+                datos        TEXT NOT NULL,      -- JSON: nombre, menú, zonas, horario, pagos... (sin llaves secretas)
+                actualizado  TEXT NOT NULL
+            )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS usuarios_panel (
+                negocio_id   TEXT PRIMARY KEY,   -- cada restaurante entra al panel web con su clave
+                clave_hash   TEXT NOT NULL       -- nunca la clave en texto: solo su hash
+            )""")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
         for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT"):
             _agregar_columna(con, "pedidos", columna)
@@ -142,6 +161,76 @@ def mensajes_recientes(telefono, segundos=60):
     with db() as con:
         return con.execute("SELECT COUNT(*) FROM mensajes WHERE telefono=? AND recibido >= ?",
                            (telefono, hace_utc(seconds=segundos))).fetchone()[0]
+
+
+# ---------------------------------------------------------------- privacidad (Ley 1581)
+def primer_contacto(negocio_id, telefono):
+    """True solo la primera vez que este número le escribe a este negocio (para mostrar el aviso de datos)."""
+    with db() as con:
+        cur = con.execute("INSERT OR IGNORE INTO avisos_privacidad (negocio_id, telefono, fecha) VALUES (?, ?, ?)",
+                          (negocio_id, telefono, ahora_utc()))
+        return cur.rowcount == 1
+
+
+def tiene_pedido_activo(negocio_id, telefono):
+    """¿Hay un pedido de este cliente que el negocio todavía necesita (pago por verificar, o sin entregar
+    en las últimas 12 horas)? Mientras exista, no se pueden borrar sus datos."""
+    with db() as con:
+        return con.execute(
+            "SELECT 1 FROM pedidos WHERE negocio_id=? AND telefono=? AND entrega IS NOT 'CANCELADO' AND ("
+            f" estado_pago IN {_sql_en(ESPERANDO_PAGO)} OR"
+            f" (estado_pago IN {_sql_en(VENDIDO)} AND creado >= ?)) LIMIT 1",
+            (negocio_id, telefono, hace_utc(hours=12))).fetchone() is not None
+
+
+def borrar_datos_cliente(negocio_id, telefono):
+    """Derecho de supresión: borra la conversación y anonimiza los pedidos del cliente en este negocio.
+    Se conservan productos, totales y fechas (sin datos personales) para que el resumen de ventas siga cuadrando.
+    Devuelve cuántos pedidos se anonimizaron."""
+    anonimo = "borrado-" + hashlib.sha256(f"{negocio_id}:{telefono}".encode()).hexdigest()[:10]
+    with db() as con:
+        cur = con.execute(
+            "UPDATE pedidos SET telefono=?, nombre='(borrado)', direccion='(borrado)', ubicacion=NULL, notas=NULL,"
+            " comprobante=NULL WHERE negocio_id=? AND telefono=?", (anonimo, negocio_id, telefono))
+        con.execute("DELETE FROM sesiones WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
+        con.execute("DELETE FROM avisos_privacidad WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
+        con.execute("DELETE FROM mensajes WHERE telefono=?", (telefono,))
+        return cur.rowcount
+
+
+# ---------------------------------------------------------------- negocios (configuración)
+def negocios_guardados():
+    """[(id, datos_json)] de todos los negocios, y la fecha del último cambio."""
+    with db() as con:
+        filas = [(f["id"], f["datos"]) for f in con.execute("SELECT id, datos FROM negocios")]
+        version = con.execute("SELECT MAX(actualizado) FROM negocios").fetchone()[0]
+    return filas, version
+
+
+def version_negocios():
+    with db() as con:
+        return con.execute("SELECT MAX(actualizado) FROM negocios").fetchone()[0]
+
+
+def guardar_negocio(negocio_id, datos_json, version):
+    with db() as con:
+        con.execute("INSERT INTO negocios (id, datos, actualizado) VALUES (?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET datos=excluded.datos, actualizado=excluded.actualizado",
+                    (negocio_id, datos_json, version))
+
+
+# ---------------------------------------------------------------- panel web
+def guardar_clave_panel(negocio_id, clave_hash):
+    with db() as con:
+        con.execute("INSERT INTO usuarios_panel (negocio_id, clave_hash) VALUES (?, ?) "
+                    "ON CONFLICT(negocio_id) DO UPDATE SET clave_hash=excluded.clave_hash", (negocio_id, clave_hash))
+
+
+def clave_panel(negocio_id):
+    """El hash de la clave del panel de este negocio, o None si no tiene acceso."""
+    with db() as con:
+        fila = con.execute("SELECT clave_hash FROM usuarios_panel WHERE negocio_id=?", (negocio_id,)).fetchone()
+    return fila["clave_hash"] if fila else None
 
 
 # ---------------------------------------------------------------- pausa
@@ -248,10 +337,39 @@ def transferencia_pendiente(negocio_id, telefono):
     return ultimo_pedido(negocio_id, telefono, metodo="transferencia", estado="PENDIENTE")
 
 
-def pedido_por_referencia(con, negocio_id, referencia):
-    """El pedido de un link de Wompi. Recibe la conexión porque se usa dentro de la transacción del pago."""
-    return con.execute("SELECT * FROM pedidos WHERE referencia=? AND negocio_id=?",
-                       (referencia, negocio_id)).fetchone()
+def registrar_pago_wompi(negocio_id, referencia, estado_wompi, monto, moneda, wompi_id):
+    """Cambia el estado del pedido según un aviso de Wompi (ya verificado). Devuelve None si nada cambió,
+    o {"pedido": fila_antes_del_cambio, "estado": ..., "tardio": bool}.
+    Cada UPDATE solo aplica desde ciertos estados, así un aviso repetido no hace nada."""
+    with db() as con:
+        pedido = con.execute("SELECT * FROM pedidos WHERE referencia=? AND negocio_id=?",
+                             (referencia, negocio_id)).fetchone()
+        if pedido is None:
+            return None  # referencia que no es nuestra
+
+        if estado_wompi == "APPROVED":
+            if monto != pedido["total"] * 100 or moneda != "COP":
+                # El valor pagado no coincide con el pedido: no se despacha, lo revisa una persona.
+                # Nunca se baja de APROBADO a REVISAR, ni se vuelve a alertar si ya estaba en REVISAR.
+                cur = con.execute("UPDATE pedidos SET estado_pago='REVISAR', wompi_id=? "
+                                  "WHERE id=? AND estado_pago NOT IN ('APROBADO', 'REVISAR')",
+                                  (wompi_id, pedido["id"]))
+                return {"pedido": pedido, "estado": "REVISAR", "tardio": False} if cur.rowcount else None
+            cur = con.execute("UPDATE pedidos SET estado_pago='APROBADO', wompi_id=?, pagado=? "
+                              "WHERE id=? AND estado_pago!='APROBADO'", (wompi_id, ahora_utc(), pedido["id"]))
+            if cur.rowcount == 0:
+                return None
+            # El dinero llegó, aunque tarde o tras un rechazo previo (el cliente pudo reintentar
+            # con el mismo link): nunca se ignora, pero se confirma con el cliente antes de despachar
+            tardio = pedido["estado_pago"] != "PENDIENTE" or pedido["entrega"] == "CANCELADO"
+            return {"pedido": pedido, "estado": "APROBADO", "tardio": tardio}
+
+        if estado_wompi in ("DECLINED", "ERROR", "VOIDED"):
+            cur = con.execute("UPDATE pedidos SET estado_pago='RECHAZADO', wompi_id=? "
+                              "WHERE id=? AND estado_pago='PENDIENTE'", (wompi_id, pedido["id"]))
+            if cur.rowcount:
+                return {"pedido": pedido, "estado": "RECHAZADO", "tardio": False}
+    return None
 
 
 def expirar_links(negocio_id, minutos):

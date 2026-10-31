@@ -1,0 +1,62 @@
+{% extends "panel/base.html" %}
+{% block titulo %}Negocio{% endblock %}
+{% block contenido %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <div class="tarjeta">
+    <h1>Datos del negocio</h1>
+    <p><label>Nombre<br><input type="text" name="nombre" value="{{ negocio.nombre }}" maxlength="60" required></label></p>
+    <p><label>Emoji del menú<br><input type="text" name="emoji" value="{{ negocio.emoji }}" maxlength="4"></label></p>
+    <p><label>WhatsApp del dueño (recibe los avisos)<br><input type="text" name="dueno_telefono" value="{{ negocio.dueno_telefono or '' }}" placeholder="573001234567" inputmode="numeric"></label></p>
+    <p><label>Nombre de la plantilla de aviso aprobada en Meta<br><input type="text" name="plantilla_aviso" value="{{ negocio.plantilla_aviso or '' }}" placeholder="aviso_pedido"></label></p>
+    <p><label>Link a la política de tratamiento de datos (Ley 1581)<br><input type="text" name="politica_datos" value="{{ negocio.politica_datos or '' }}" placeholder="https://..."></label></p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Formas de pago</h2>
+    <p><label><input type="checkbox" name="efectivo" {{ "checked" if negocio.pagos.efectivo }}> Efectivo contra entrega</label></p>
+    <p><label>Transferencia (déjalo vacío para no ofrecerla)<br><input type="text" name="transferencia" value="{{ negocio.pagos.transferencia or '' }}" maxlength="200" placeholder="Nequi 300 ... a nombre de ..."></label></p>
+    <p><label>Minutos que dura el link de pago de Wompi<br><input type="number" name="minutos_expira" value="{{ (negocio.pagos.link or {}).minutos_expira or 30 }}" min="5" max="120"></label></p>
+    <p class="suave">El link de Wompi se activa cuando sus llaves están configuradas en el servidor.</p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Horario (24 horas)</h2>
+    <table class="responsiva">
+      {% for d in range(7) %}{% set rango = negocio.horario.get(d) %}
+      <tr>
+        <td><strong>{{ dias[d] }}</strong></td>
+        <td><input type="time" name="abre_{{ d }}" value="{{ rango[0] if rango else '11:00' }}"></td>
+        <td><input type="time" name="cierra_{{ d }}" value="{{ rango[1] if rango else '22:00' }}"></td>
+        <td><label><input type="checkbox" name="cerrado_{{ d }}" {{ "checked" if not rango }}> cerrado</label></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p class="suave">Si cierra después de medianoche, pon la hora de cierre menor que la de apertura (ej: 18:00 a 02:00).</p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Zonas de entrega</h2>
+    <table class="responsiva">
+      <thead><tr><th>Zona</th><th>Domicilio</th><th>Pedido mínimo</th><th>Borrar</th></tr></thead>
+      {% for num, z in negocio.zonas.items() %}
+      <tr>
+        <td><input type="text" name="zona_nombre_{{ num }}" value="{{ z.nombre }}" maxlength="40" required></td>
+        <td><input type="text" name="zona_costo_{{ num }}" value="{{ z.costo }}" inputmode="numeric" required></td>
+        <td><input type="text" name="zona_minimo_{{ num }}" value="{{ z.minimo }}" inputmode="numeric" required></td>
+        <td><label><input type="checkbox" name="zona_borrar_{{ num }}"> borrar</label></td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <td><input type="text" name="zona_nombre_nueva" placeholder="Zona nueva (opcional)" maxlength="40"></td>
+        <td><input type="text" name="zona_costo_nueva" placeholder="Costo" inputmode="numeric"></td>
+        <td><input type="text" name="zona_minimo_nueva" placeholder="Mínimo" inputmode="numeric"></td>
+        <td></td>
+      </tr>
+    </table>
+  </div>
+
+  <p><button class="principal">Guardar cambios</button></p>
+</form>
+{% endblock %}

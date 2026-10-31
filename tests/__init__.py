@@ -6,6 +6,9 @@ import tempfile
 logging.disable(logging.CRITICAL)  # los errores provocados a propósito no ensucian la salida
 # Vacías a propósito: así un .env real nunca hace que las pruebas manden WhatsApps de verdad
 os.environ["WHATSAPP_TOKEN"] = ""
+os.environ["COLA_SINCRONA"] = "1"            # la cola corre en el momento para poder revisar el resultado
+os.environ["PANEL_SECRET_KEY"] = "clave-de-pruebas-del-panel"
+os.environ["PANEL_COOKIE_SEGURA"] = "0"      # el cliente de pruebas usa http, no https
 os.environ["DONMARIO_DUENO_TEL"] = "573000000001"
 
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(prefix="domicilios-test-"), "pruebas.db")

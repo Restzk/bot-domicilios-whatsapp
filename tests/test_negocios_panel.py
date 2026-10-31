@@ -1,0 +1,190 @@
+"""Pruebas de: privacidad (Ley 1581), negocios en la base de datos, panel web y cola."""
+import json
+import unittest
+from unittest import mock
+
+from werkzeug.security import generate_password_hash
+
+from app import crear_app
+from bot import cola, config, db, dueno, flujo, negocios, panel
+from tests.test_flujo import VIERNES_7PM, conversar, ultimo_pedido
+
+CLAVE = "clave-larga-de-prueba"
+
+
+def negocio_de_prueba(negocio_id, con_clave=True):
+    """Un restaurante aparte para no tocar el de ejemplo que usan las demás pruebas."""
+    negocios.guardar(negocio_id, negocios.plantilla(f"Prueba {negocio_id}", negocio_id))
+    if con_clave:
+        db.guardar_clave_panel(negocio_id, generate_password_hash(CLAVE))
+    return config.NEGOCIOS[negocio_id]
+
+
+def hablar(negocio_id, telefono, mensajes):
+    r = None
+    for m in mensajes:
+        r = flujo.handle_message(negocio_id, telefono, m, VIERNES_7PM)
+    return r
+
+
+class TestPrivacidad(unittest.TestCase):
+    def test_aviso_solo_en_el_primer_mensaje(self):
+        self.assertIn("borrar mis datos", conversar("p-aviso", ["hola"]))
+        self.assertNotIn("borrar mis datos", conversar("p-aviso", ["hola"]))
+
+    def test_borrar_datos_anonimiza_sin_cambiar_las_ventas(self):
+        demo = {**config.NEGOCIOS["don-mario"], "nombre": "Demo Borrado", "dueno_telefono": None}
+        with mock.patch.dict(config.NEGOCIOS, {"demo-b": demo}):
+            hablar("demo-b", "p-borra", ["hola", "1", "1", "0", "ana maria", "1", "Calle 10 #5-20", "1", "exacto",
+                                         "sin cebolla", "si"])
+            with db.db() as con:  # el pedido ya es de hace 2 días: no está activo
+                con.execute("UPDATE pedidos SET creado=? WHERE telefono='p-borra'", (db.hace_utc(days=2),))
+            antes = dueno.resumen("demo-b", demo, "mes")
+            self.assertIn("Responde *BORRAR*", hablar("demo-b", "p-borra", ["borrar mis datos"]))
+            self.assertIn("borramos tus datos", hablar("demo-b", "p-borra", ["BORRAR"]))
+            self.assertEqual(dueno.resumen("demo-b", demo, "mes"), antes)  # mismas ventas
+        with db.db() as con:
+            fila = con.execute("SELECT * FROM pedidos WHERE negocio_id='demo-b'").fetchone()
+        self.assertEqual((fila["nombre"], fila["direccion"], fila["notas"]), ("(borrado)", "(borrado)", None))
+        self.assertTrue(fila["telefono"].startswith("borrado-"))
+
+    def test_no_se_borra_con_un_pedido_en_curso(self):
+        conversar("p-activo", ["hola", "3", "2", "0", "ana", "1", "Calle 10 #5-20", "2", "si"])  # transferencia
+        conversar("p-activo", ["borrar mis datos"])
+        self.assertIn("pedido en curso", conversar("p-activo", ["borrar"]))
+        self.assertEqual(ultimo_pedido("p-activo")["nombre"], "Ana")
+
+    def test_hay_que_confirmar(self):
+        conversar("p-confirma", ["hola", "1"])
+        conversar("p-confirma", ["borrar mis datos"])
+        self.assertIn("Sigamos donde íbamos", conversar("p-confirma", ["no, mejor no"]))
+        self.assertEqual(db.cargar_sesion("don-mario", "p-confirma")["estado"], "CANTIDAD")
+
+
+class TestNegociosEnLaBase(unittest.TestCase):
+    def test_las_llaves_secretas_no_se_guardan_en_la_base(self):
+        filas, _ = db.negocios_guardados()
+        datos = dict(filas)["don-mario"]
+        self.assertNotIn("test_events_secret", datos)
+        self.assertNotIn("test_integrity_secret", datos)
+        self.assertEqual(config.NEGOCIOS["don-mario"]["pagos"]["link"]["events_secret"], "test_events_secret")
+
+    def test_ida_y_vuelta_conserva_numeros_y_horario(self):
+        n = negocios.desde_json(negocios.a_json(config.NEGOCIOS["don-mario"]))
+        self.assertEqual(n["menu"][1]["nombre"], "Pizza Margarita")
+        self.assertEqual(n["horario"][4], ("11:00", "23:30"))
+
+    def test_otro_proceso_ve_los_cambios(self):
+        n = negocio_de_prueba("n-refresco", con_clave=False)
+        cambiado = {**n, "nombre": "Nombre nuevo"}
+        db.guardar_negocio("n-refresco", negocios.a_json(cambiado), "9999-01-01T00:00:00")  # "otro proceso"
+        negocios.refrescar()
+        self.assertEqual(config.NEGOCIOS["n-refresco"]["nombre"], "Nombre nuevo")
+
+    def test_borran_un_producto_mientras_el_cliente_pide(self):
+        n = negocio_de_prueba("n-cambia", con_clave=False)
+        n = {**n, "menu": {1: {"nombre": "Arepa", "precio": 20000}, 2: {"nombre": "Jugo", "precio": 5000}}}
+        negocios.guardar("n-cambia", n)
+        hablar("n-cambia", "c-1", ["hola", "1", "1", "0", "luis", "1", "Calle 9 #9-9", "1"])
+        negocios.guardar("n-cambia", {**n, "menu": {2: {"nombre": "Jugo", "precio": 5000}}})
+        self.assertIn("tu pedido quedó vacío", hablar("n-cambia", "c-1", ["exacto"]))
+
+
+class TestPanel(unittest.TestCase):
+    def setUp(self):
+        panel._fallos.clear()
+        self.c = crear_app().test_client()
+
+    def entrar(self, negocio_id, clave=CLAVE):
+        self.c.get("/panel/entrar")
+        with self.c.session_transaction() as s:
+            csrf = s["csrf"]
+        r = self.c.post("/panel/entrar", data={"negocio": negocio_id, "clave": clave, "csrf": csrf})
+        with self.c.session_transaction() as s:  # al entrar se crea un token nuevo (sesión nueva)
+            csrf = s.get("csrf", csrf)
+        return r, csrf
+
+    def test_sin_entrar_redirige_y_clave_mala_no_entra(self):
+        negocio_de_prueba("pn-login")
+        self.assertEqual(self.c.get("/panel/").status_code, 302)
+        r, _ = self.entrar("pn-login", "mala")
+        self.assertIn("incorrectos", r.get_data(as_text=True))
+        r, _ = self.entrar("pn-login")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("Pedidos por atender", self.c.get("/panel/").get_data(as_text=True))
+
+    def test_bloqueo_por_intentos(self):
+        negocio_de_prueba("pn-bloqueo")
+        for _ in range(panel.INTENTOS_MAX):
+            self.entrar("pn-bloqueo", "mala")
+        r, _ = self.entrar("pn-bloqueo")  # ni con la clave buena
+        self.assertEqual(r.status_code, 429)
+
+    def test_formulario_sin_csrf_se_rechaza(self):
+        negocio_de_prueba("pn-csrf")
+        self.entrar("pn-csrf")
+        self.assertEqual(self.c.post("/panel/pausa", data={}).status_code, 400)
+        self.assertFalse(db.esta_pausado("pn-csrf"))
+
+    def test_editar_menu_y_agotados(self):
+        negocio_de_prueba("pn-menu")
+        _, csrf = self.entrar("pn-menu")
+        r = self.c.post("/panel/menu", data={"csrf": csrf, "nombre_1": "Bandeja paisa", "precio_1": "32.000",
+                                             "agotado_1": "on", "nuevo_nombre": "Limonada", "nuevo_precio": "6000"})
+        self.assertEqual(r.status_code, 302)
+        menu = config.NEGOCIOS["pn-menu"]["menu"]
+        self.assertEqual(menu, {1: {"nombre": "Bandeja paisa", "precio": 32000}, 2: {"nombre": "Limonada", "precio": 6000}})
+        self.assertEqual(db.agotados("pn-menu"), {1})
+
+    def test_precio_invalido_no_guarda_nada(self):
+        negocio_de_prueba("pn-error")
+        _, csrf = self.entrar("pn-error")
+        self.c.post("/panel/menu", data={"csrf": csrf, "nombre_1": "X", "precio_1": "gratis", "agotado_1": "on"})
+        self.assertEqual(config.NEGOCIOS["pn-error"]["menu"][1]["precio"], 10000)
+        self.assertEqual(db.agotados("pn-error"), set())
+
+    def test_datos_del_negocio_y_phone_id_intocable(self):
+        negocio_de_prueba("pn-datos")
+        _, csrf = self.entrar("pn-datos")
+        datos = {"csrf": csrf, "nombre": "Arepas Doña Rosa", "efectivo": "on", "minutos_expira": "20",
+                 "zona_nombre_1": "Centro", "zona_costo_1": "4000", "zona_minimo_1": "12000",
+                 "phone_id": "PHONE_ID_DE_DON_MARIO"}  # intento de robarse los mensajes de otro negocio
+        for d in range(7):
+            datos.update({f"abre_{d}": "17:00", f"cierra_{d}": "01:00"})
+        datos["cerrado_0"] = "on"
+        self.c.post("/panel/negocio", data=datos)
+        n = config.NEGOCIOS["pn-datos"]
+        self.assertEqual(n["nombre"], "Arepas Doña Rosa")
+        self.assertEqual(n["horario"][4], ("17:00", "01:00"))
+        self.assertNotIn(0, n["horario"])
+        self.assertEqual(n["zonas"][1]["costo"], 4000)
+        self.assertEqual(n["phone_id"], "")  # no cambió
+
+    def test_accion_sobre_pedido_usa_las_reglas_del_dueno(self):
+        conversar("pn-cliente", ["hola", "3", "2", "0", "ana", "1", "Calle 10 #5-20", "2", "si"])
+        pid = ultimo_pedido("pn-cliente")["id"]
+        db.guardar_clave_panel("don-mario", generate_password_hash(CLAVE))
+        _, csrf = self.entrar("don-mario")
+        with mock.patch("bot.whatsapp.enviar") as enviar:
+            self.c.post(f"/panel/pedidos/{pid}/pagado", data={"csrf": csrf})
+        self.assertEqual(db.estado_pedido(pid), "APROBADO")
+        self.assertIn("pn-cliente", [c.args[1] for c in enviar.call_args_list])  # se avisó al cliente
+
+    def test_un_negocio_no_ve_pedidos_de_otro(self):
+        conversar("pn-ajeno", ["hola", "3", "2", "0", "ana", "1", "Calle 10 #5-20", "2", "si"])
+        pid = ultimo_pedido("pn-ajeno")["id"]
+        negocio_de_prueba("pn-otro")
+        _, csrf = self.entrar("pn-otro")
+        self.c.post(f"/panel/pedidos/{pid}/pagado", data={"csrf": csrf})
+        self.assertEqual(db.estado_pedido(pid), "PENDIENTE")
+
+
+class TestCola(unittest.TestCase):
+    def test_un_error_en_la_cola_no_se_propaga(self):
+        llamado = []
+        cola.encolar("x", lambda: (llamado.append(1), 1 / 0))
+        self.assertEqual(llamado, [1])
+
+
+if __name__ == "__main__":
+    unittest.main()

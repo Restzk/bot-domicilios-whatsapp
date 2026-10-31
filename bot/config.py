@@ -1,6 +1,8 @@
 """
-CONFIGURACIÓN: todo lo que cambia de un negocio a otro vive aquí.
-Para vender el bot a otro negocio se agrega otra entrada a NEGOCIOS; el resto del código no se toca.
+CONFIGURACIÓN general del bot y el negocio de EJEMPLO.
+Los negocios de verdad viven en la base de datos (ver negocios.py): este NEGOCIOS solo se copia a la
+base la primera vez que arranca, cuando todavía está vacía. Después se edita desde el panel web, y un
+restaurante nuevo se agrega con `python admin.py nuevo <id> "<Nombre>"`.
 """
 import os
 
@@ -29,12 +31,14 @@ NEGOCIOS = {
     "don-mario": {
         "nombre": "Pizzería Don Mario",
         "emoji": "🍕",
+        "prefijo_env": "DONMARIO",  # sus llaves secretas se leen de DONMARIO_WOMPI_PUBLIC, etc.
         "phone_id": os.environ.get("DONMARIO_PHONE_ID", "PHONE_ID_DE_DON_MARIO"),
         "dueno_telefono": os.environ.get("DONMARIO_DUENO_TEL"),  # recibe los avisos y puede usar los comandos
         # Plantilla aprobada en Meta para avisarle al dueño fuera de la ventana de 24 h (ver README)
         "plantilla_aviso": os.environ.get("DONMARIO_PLANTILLA_AVISO"),
         "plantilla_idioma": "es",
         "zona_horaria": "America/Bogota",
+        "politica_datos": os.environ.get("DONMARIO_POLITICA_URL"),  # link a la política de datos (Ley 1581)
         "menu": {
             1: {"nombre": "Pizza Margarita", "precio": 28000},
             2: {"nombre": "Pizza Pepperoni", "precio": 32000},
@@ -61,13 +65,9 @@ NEGOCIOS = {
         "pagos": {
             "efectivo": True,
             "transferencia": "Nequi 300 123 4567 a nombre de Pizzería Don Mario",
-            # Link de pago con Wompi: solo se ofrece si las tres claves están configuradas
-            "link": {
-                "public_key": os.environ.get("DONMARIO_WOMPI_PUBLIC"),
-                "integrity_secret": os.environ.get("DONMARIO_WOMPI_INTEGRITY"),
-                "events_secret": os.environ.get("DONMARIO_WOMPI_EVENTS"),
-                "minutos_expira": 30,
-            },
+            # Link de pago con Wompi: solo se ofrece si las tres llaves están en las variables de entorno
+            # DONMARIO_WOMPI_PUBLIC / _INTEGRITY / _EVENTS (prefijo del negocio + nombre de la llave)
+            "link": {"minutos_expira": 30},
         },
     },
 }

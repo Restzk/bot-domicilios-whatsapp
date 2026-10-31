@@ -31,6 +31,13 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
   | `ayuda` | la lista de comandos |
 - 🛵 Aviso inmediato al dueño de cada pedido nuevo, pago confirmado o alerta (con plantilla de Meta como
   respaldo para que el aviso llegue aunque el dueño no haya escrito en 24 horas).
+- 🖥️ **Panel web** (`/panel`) para cada restaurante: pedidos con botones (pagado, salió, cancelar), resumen
+  del día, pausa, y edición de menú, precios, agotados, zonas, horario y formas de pago, sin tocar código.
+- 🏪 **Varios restaurantes sin tocar código**: la configuración vive en la base de datos y se crea con `admin.py`.
+- 🔒 **Ley 1581 (habeas data)**: aviso de tratamiento de datos en el primer mensaje y comando
+  `borrar mis datos`, que anonimiza los pedidos del cliente sin alterar las ventas del resumen.
+- ⚡ Cola en segundo plano: el servidor le responde a Meta al instante y procesa los mensajes de cada
+  cliente en orden.
 
 ## Seguridad
 
@@ -39,22 +46,31 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 - Los comandos del dueño solo se aceptan desde su número, y solo sobre pedidos de su propio negocio.
 - Límites de tamaño en todos los textos del cliente; consultas SQL siempre parametrizadas.
 - Llaves solo en variables de entorno / archivo `.env` (que no se sube al repositorio). La base de datos con datos
-  de clientes (`*.db`) tampoco se sube.
+  de clientes (`*.db`) tampoco se sube. Las llaves de Wompi nunca se guardan en la base.
+- Panel web: claves guardadas como hash, bloqueo tras 5 intentos fallidos, cookie firmada solo por HTTPS,
+  token anti-CSRF en cada formulario, cabeceras contra clickjacking, y cada restaurante solo ve lo suyo.
+  El `phone_id` de WhatsApp no se puede cambiar desde el panel (evita que un restaurante se quede con los
+  mensajes de otro).
 
 ## Estructura
 
 ```
-app.py                 servidor Flask (puertas de entrada de Meta y Wompi)
+app.py                 servidor Flask (puertas de entrada de Meta y Wompi, y el panel web)
+admin.py               crear restaurantes, claves del panel, exportar/importar configuración
 simulador.py           conversar con el bot desde la terminal
 bot/
-  config.py            negocios: menú, horario, zonas, pagos
+  config.py            ajustes generales y el negocio de EJEMPLO (se copia a la base la primera vez)
+  negocios.py          carga los negocios desde la base y los mantiene al día
   calculos.py          dinero y carrito
   horario.py           ¿está abierto? mensaje de cerrado
-  db.py                base de datos: pedidos, sesiones, mensajes, pausas, agotados
+  db.py                TODA la base de datos (único archivo con SQL)
   pagos.py             métodos de pago, link de Wompi, webhook
   textos.py            todos los mensajes al cliente
   notificaciones.py    avisos al dueño (consola + WhatsApp)
-  dueno.py             comandos del dueño por WhatsApp
+  dueno.py             comandos del dueño (los usan WhatsApp y el panel web)
+  panel.py             panel web del restaurante
+  plantillas/panel/    páginas HTML del panel
+  cola.py              trabajo en segundo plano
   whatsapp.py          enviar mensajes e imágenes por la API de Meta
   flujo.py             la conversación (máquina de estados)
 tests/                 pruebas automáticas (tests/__init__.py pone llaves de prueba y una base temporal)
@@ -72,6 +88,21 @@ python -m unittest discover -s tests -t .        correr las pruebas
 python app.py                                    servidor local (puerto 5000)
 gunicorn app:app                                 servidor de producción (Linux)
 ```
+
+## Agregar un restaurante (sin tocar código)
+
+```
+python admin.py nuevo pizzeria-sol "Pizzería El Sol"     crea el negocio con datos de ejemplo
+python admin.py clave pizzeria-sol                       crea la clave de su panel web
+python admin.py exportar pizzeria-sol > sol.json         (opcional) revisar o editar toda su configuración
+python admin.py importar pizzeria-sol sol.json           (opcional) aplicar un JSON editado
+```
+
+1. Con `exportar` / `importar` pon el `phone_id` de su número de WhatsApp (por seguridad no se edita desde el panel).
+2. En el hosting agrega sus llaves de Wompi con el prefijo que muestra `admin.py negocios`:
+   `PIZZERIA_SOL_WOMPI_PUBLIC`, `PIZZERIA_SOL_WOMPI_INTEGRITY`, `PIZZERIA_SOL_WOMPI_EVENTS`.
+3. En Wompi, URL de eventos: `https://TU-DOMINIO/webhook-pagos/pizzeria-sol`.
+4. El restaurante entra a `https://TU-DOMINIO/panel` y ajusta menú, precios, zonas, horario y su WhatsApp.
 
 ## Probar Wompi en el simulador
 
@@ -99,12 +130,12 @@ Copia `.env.example` como `.env` y llénalo (en el hosting se ponen como variabl
 | `VERIFY_TOKEN` | texto largo y aleatorio que tú eliges para verificar el webhook de Meta (obligatorio) |
 | `META_APP_SECRET` | "Clave secreta de la app" en developers.facebook.com → Configuración básica. Con ella se comprueba que cada mensaje viene de Meta (obligatorio: sin ella el webhook rechaza todo) |
 | `GRAPH_VERSION` | versión de la API de Meta (por defecto `v23.0`) |
-| `DONMARIO_PHONE_ID` | id del número de WhatsApp del negocio |
-| `DONMARIO_DUENO_TEL` | WhatsApp del dueño con indicativo, p. ej. `573001234567` (recibe avisos y puede usar los comandos) |
-| `DONMARIO_WOMPI_PUBLIC` / `_INTEGRITY` / `_EVENTS` | llaves de Wompi del negocio |
-| `DONMARIO_PLANTILLA_AVISO` | nombre de la plantilla aprobada para avisos al dueño (ver abajo) |
+| `PANEL_SECRET_KEY` | texto largo y aleatorio para firmar las sesiones del panel web (sin ella el panel queda apagado) |
+| `PANEL_COOKIE_SEGURA` | `1` (por defecto): la cookie del panel solo viaja por HTTPS. Ponlo en `0` solo para probar en tu PC |
+| `<PREFIJO>_WOMPI_PUBLIC` / `_INTEGRITY` / `_EVENTS` | llaves de Wompi de cada negocio (ej: `DONMARIO_WOMPI_PUBLIC`) |
+| `DONMARIO_PHONE_ID`, `DONMARIO_DUENO_TEL`, `DONMARIO_PLANTILLA_AVISO`, `DONMARIO_POLITICA_URL` | solo para el negocio de ejemplo: se copian a la base la primera vez que arranca; después se cambian en el panel |
 
-URL de eventos en el panel de Wompi: `https://TU-DOMINIO/webhook-pagos/don-mario`
+URL de eventos en el panel de Wompi: `https://TU-DOMINIO/webhook-pagos/<id-del-negocio>`
 
 ## Plantilla de aviso al dueño (regla de 24 horas)
 
@@ -129,7 +160,9 @@ el link lleva `expiration-time` y la firma de integridad lo incluye.
 
 ## Pendiente
 
-- Panel web para el restaurante (hoy el panel es por WhatsApp).
-- Menús y llaves en base de datos en vez de `config.py`, para manejar muchos restaurantes sin tocar código.
-- PostgreSQL y cola de mensajes para alto volumen.
-- Política de tratamiento de datos (Ley 1581 de 2012, Colombia).
+- **PostgreSQL**: SQLite (con WAL) alcanza para decenas de restaurantes con este volumen. Todo el SQL está en
+  `bot/db.py`, así que el cambio a PostgreSQL se hace en ese único archivo cuando el hosting lo requiera.
+- **Cola externa** (Redis + trabajador aparte): la cola actual vive en memoria y pierde lo que estaba en
+  espera si el servidor se reinicia. Conviene con mucho volumen.
+- **Texto de la política de tratamiento de datos** (Ley 1581): el bot ya muestra el aviso y borra datos; falta
+  el documento legal de cada restaurante (su link va en el panel).

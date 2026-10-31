@@ -14,6 +14,13 @@ def texto_menu(negocio, agotados=()):
     return "\n".join(lineas)
 
 
+def texto_aviso_privacidad(negocio):
+    """Se muestra solo en el primer mensaje de cada cliente (Ley 1581 de 2012, Colombia)."""
+    politica = f" Política: {negocio['politica_datos']}." if negocio.get("politica_datos") else ""
+    return (f"🔒 Usamos tu nombre, teléfono y dirección solo para tu pedido.{politica} "
+            f"Escribe *borrar mis datos* cuando quieras.\n\n")
+
+
 def texto_zonas(negocio):
     lineas = ["📍 ¿A qué zona va el domicilio?", ""]
     for num, z in negocio["zonas"].items():

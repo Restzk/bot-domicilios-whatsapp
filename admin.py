@@ -1,0 +1,77 @@
+"""
+ADMIN: tareas del dueño del bot (tú), desde la terminal.
+  python admin.py negocios                         lista los restaurantes
+  python admin.py nuevo pizzeria-sol "Pizzería El Sol"
+                                                   crea un restaurante con datos de ejemplo
+  python admin.py clave pizzeria-sol               crea o cambia la clave del panel web de ese restaurante
+  python admin.py exportar pizzeria-sol            imprime su configuración (JSON) para revisarla o editarla
+  python admin.py importar pizzeria-sol datos.json reemplaza su configuración por la de un archivo JSON
+Después de crear un restaurante: pon sus llaves de Wompi en las variables de entorno
+<PREFIJO>_WOMPI_PUBLIC / _INTEGRITY / _EVENTS y entra al panel para cambiar menú, zonas y horario.
+"""
+import getpass
+import json
+import re
+import sys
+
+from werkzeug.security import generate_password_hash
+
+from bot import config, db, negocios
+
+MIN_CLAVE = 10
+
+
+def listar():
+    for nid, n in config.NEGOCIOS.items():
+        acceso = "con panel" if db.clave_panel(nid) else "sin clave de panel"
+        print(f"{nid:25} {n['nombre']:30} prefijo={n.get('prefijo_env')}  ({acceso})")
+
+
+def nuevo(negocio_id, nombre):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,40}", negocio_id):
+        sys.exit("El id debe ser corto, en minúsculas, con números o guiones (ej: pizzeria-sol).")
+    if negocio_id in config.NEGOCIOS:
+        sys.exit(f"Ya existe un negocio con id {negocio_id}.")
+    datos = negocios.plantilla(nombre, negocio_id)
+    negocios.guardar(negocio_id, datos)
+    print(f"Creado {negocio_id}. Variables de entorno de Wompi: {datos['prefijo_env']}_WOMPI_PUBLIC, "
+          f"{datos['prefijo_env']}_WOMPI_INTEGRITY, {datos['prefijo_env']}_WOMPI_EVENTS")
+    print(f"URL de eventos para Wompi: https://TU-DOMINIO/webhook-pagos/{negocio_id}")
+    print(f"Siguiente paso: python admin.py clave {negocio_id}")
+
+
+def clave(negocio_id):
+    if negocio_id not in config.NEGOCIOS:
+        sys.exit(f"No existe el negocio {negocio_id}.")
+    primera = getpass.getpass(f"Clave nueva para el panel de {negocio_id} (mínimo {MIN_CLAVE} caracteres): ")
+    if len(primera) < MIN_CLAVE:
+        sys.exit("Muy corta.")
+    if getpass.getpass("Repítela: ") != primera:
+        sys.exit("No coinciden.")
+    db.guardar_clave_panel(negocio_id, generate_password_hash(primera))
+    print("Listo. Entrega la clave al restaurante por un canal privado.")
+
+
+def exportar(negocio_id):
+    if negocio_id not in config.NEGOCIOS:
+        sys.exit(f"No existe el negocio {negocio_id}.")
+    print(negocios.a_json(config.NEGOCIOS[negocio_id]))
+
+
+def importar(negocio_id, ruta):
+    with open(ruta, encoding="utf-8") as f:
+        datos = negocios.desde_json(f.read())  # valida que sea JSON y ajusta las llaves numéricas
+    for campo in ("nombre", "menu", "zonas", "horario", "pagos"):
+        if campo not in datos:
+            sys.exit(f"Al archivo le falta el campo '{campo}'.")
+    negocios.guardar(negocio_id, datos)
+    print(f"Configuración de {negocio_id} actualizada.")
+
+
+if __name__ == "__main__":
+    comandos = {"negocios": (listar, 0), "nuevo": (nuevo, 2), "clave": (clave, 1),
+                "exportar": (exportar, 1), "importar": (importar, 2)}
+    if len(sys.argv) < 2 or sys.argv[1] not in comandos or len(sys.argv) - 2 != comandos[sys.argv[1]][1]:
+        sys.exit(__doc__)
+    funcion, _ = comandos[sys.argv[1]]
+    funcion(*sys.argv[2:])

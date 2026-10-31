@@ -98,12 +98,58 @@ def _estado_del_pedido(negocio_id, s):
     return "Tu pago no se completó. Escribe *hola* para hacer el pedido de nuevo.", None  # EXPIRADO o RECHAZADO
 
 
+def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
+    """El dueño puede borrar productos o zonas desde el panel mientras alguien está pidiendo.
+    Se quita del carrito lo que ya no existe y, si hace falta, se devuelve al cliente al paso que corresponde.
+    Devuelve el mensaje para el cliente, o None si no cambió nada que le afecte."""
+    if s["estado"] in ("FIN", "BORRAR_DATOS"):
+        return None
+    s["carrito"] = {num: cant for num, cant in s["carrito"].items() if num in negocio["menu"]}
+    if not s["carrito"] and s["estado"] not in ("MENU", "CANTIDAD"):
+        s["estado"] = "MENU"
+        return "El menú cambió y tu pedido quedó vacío 😅 Elige de nuevo.\n\n" + _menu(negocio_id, negocio)
+    if s["estado"] == "CANTIDAD" and s["producto"] not in negocio["menu"]:
+        s["estado"] = "MENU"
+        return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio)
+    if "zona" in s and s["zona"] not in negocio["zonas"]:
+        del s["zona"]
+        if s["estado"] in ("DIRECCION", "PAGO", "EFECTIVO", "CONFIRMAR"):
+            s["estado"] = "ZONA"
+            return "Las zonas de entrega cambiaron. Elige de nuevo la tuya.\n\n" + textos.texto_zonas(negocio)
+    return None
+
+
+def _borrar_datos(negocio_id, negocio, telefono):
+    if db.tiene_pedido_activo(negocio_id, telefono):
+        return ("Tienes un pedido en curso, así que todavía necesitamos tus datos para entregarlo o verificar "
+                "el pago. Escribe *borrar mis datos* de nuevo cuando lo recibas.")
+    cantidad = db.borrar_datos_cliente(negocio_id, telefono)
+    notificaciones.datos_borrados(negocio, telefono, cantidad)
+    return ("🗑️ Listo, borramos tus datos de este negocio. Si vuelves a escribir, empezamos de cero. "
+            "¡Gracias!")
+
+
 def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     """Aplica un mensaje a la conversación. Devuelve (respuesta, sesión).
     Si la sesión devuelta es None, la conversación se borra."""
     t = texto.strip().lower().strip("!¡?¿.,;: ")  # "Hola!" y "si." cuentan igual que "hola" y "si"
     # El número que escribió el cliente, o None. Solo dígitos 0-9: isdigit() acepta "²" y int() revienta
     n = int(t) if re.fullmatch(r"[0-9]{1,4}", t) else None
+
+    # Derecho a borrar sus datos (Ley 1581): funciona en cualquier momento, aunque el negocio esté cerrado
+    if t in ("borrar mis datos", "borrar datos"):
+        # Se recuerda en qué paso iba (None si no había conversación) para volver ahí si no confirma
+        espera = {**(s or nueva_sesion()), "estado": "BORRAR_DATOS", "volver_a": s["estado"] if s else None}
+        return ("¿Seguro que quieres borrar tus datos (nombre, teléfono, dirección) de este negocio? "
+                "Responde *BORRAR* para confirmar, o cualquier otra cosa para seguir."), espera
+    if s is not None and s["estado"] == "BORRAR_DATOS":
+        if t == "borrar":
+            return _borrar_datos(negocio_id, negocio, telefono), None
+        volver_a = s.pop("volver_a", None)
+        if volver_a is None:
+            return "Listo, no borramos nada. Escribe *hola* para ver el menú.", None
+        s["estado"] = volver_a
+        return "Listo, no borramos nada. Sigamos donde íbamos 🙂", s
 
     # Inicio (o reinicio) de conversación: aquí se revisa el horario
     if s is None or t in config.SALUDOS:
@@ -112,9 +158,13 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if db.esta_pausado(negocio_id):  # el dueño escribió "pausa"
             return (f"Hola 👋 Gracias por escribir a {negocio['nombre']}. En este momento no estamos recibiendo "
                     f"pedidos por alta demanda 🙏 Intenta de nuevo en un rato."), None
-        return (f"¡Hola! 👋 Bienvenido a {negocio['nombre']}.\n\n" + _menu(negocio_id, negocio),
+        aviso = textos.texto_aviso_privacidad(negocio) if db.primer_contacto(negocio_id, telefono) else ""
+        return (f"¡Hola! 👋 Bienvenido a {negocio['nombre']}.\n\n{aviso}" + _menu(negocio_id, negocio),
                 nueva_sesion())
 
+    cambio = _ajustar_a_cambios_del_menu(negocio_id, negocio, s)
+    if cambio:
+        return cambio, s
     estado = s["estado"]
 
     if estado == "MENU":

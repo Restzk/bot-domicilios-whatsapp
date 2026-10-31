@@ -29,6 +29,9 @@ venv/
 env/
 .pytest_cache/
 
+# Notas personales de Obsidian (la bóveda vive dentro del proyecto)
+Bot212M/
+
 # Editores y sistema
 .vscode/
 .idea/

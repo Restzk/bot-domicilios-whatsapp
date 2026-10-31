@@ -1,6 +1,6 @@
 """
 DUEÑO: comandos que el dueño le escribe al número del bot desde su "dueno_telefono".
-Es un panel por WhatsApp, sin página web:
+Es un panel por WhatsApp (el panel web de panel.py usa estas mismas funciones):
   pedidos           lo que hay por atender
   pagado 12         ya vi la plata del pedido 12 en mi cuenta -> se avisa a cocina y al cliente
   rechazar 12       el pago del pedido 12 no llegó o es falso -> se avisa al cliente
@@ -20,7 +20,7 @@ import re
 from collections import Counter
 from datetime import timedelta, timezone
 
-from . import config, db, horario, notificaciones, textos
+from . import cola, config, db, horario, notificaciones, textos, whatsapp
 from .calculos import plata
 
 AYUDA = ("🔧 *Comandos del dueño*\n"
@@ -35,6 +35,12 @@ AYUDA = ("🔧 *Comandos del dueño*\n"
          "Cualquier otro mensaje lo trato como si fueras un cliente (sirve para probar el bot).")
 
 ICONO = {"CONTRA_ENTREGA": "💵", "PENDIENTE": "⏳", "APROBADO": "✅", "REVISAR": "⚠️"}
+
+
+def enviar_avisos(negocio, avisos):
+    """Manda a cada cliente el mensaje que generó un comando (desde WhatsApp o desde el panel web)."""
+    for telefono, texto in avisos:
+        cola.encolar(telefono, whatsapp.enviar, negocio["phone_id"], telefono, texto)
 
 
 def es_dueno(negocio, telefono):
@@ -53,7 +59,7 @@ def manejar(negocio_id, negocio, texto, ahora=None):
         return "Así ven el menú tus clientes:\n\n" + textos.texto_menu(negocio, db.agotados(negocio_id)), []
     m = re.fullmatch(r"resumen(?: (hoy|semana|mes))?", t)
     if m:
-        return _resumen(negocio_id, negocio, m.group(1) or "hoy", ahora), []
+        return resumen(negocio_id, negocio, m.group(1) or "hoy", ahora), []
     if t == "pausa":
         db.pausar(negocio_id, True)
         return "⏸️ Listo: no tomo pedidos nuevos. Los que ya están en curso siguen. Escribe *reanudar* para volver.", []
@@ -147,7 +153,7 @@ def _agotado(negocio_id, negocio, producto, agotado):
     return f"✅ *{nombre}* disponible de nuevo."
 
 
-def _resumen(negocio_id, negocio, periodo, ahora=None):
+def resumen(negocio_id, negocio, periodo, ahora=None):
     ahora = ahora or horario.ahora_en(negocio)
     inicio = ahora.replace(hour=0, minute=0, second=0, microsecond=0)
     if periodo == "semana":

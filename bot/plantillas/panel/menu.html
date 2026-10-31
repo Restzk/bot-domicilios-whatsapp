@@ -1,0 +1,28 @@
+{% extends "panel/base.html" %}
+{% block titulo %}Menú{% endblock %}
+{% block contenido %}
+<form method="post" class="tarjeta">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h1>Menú</h1>
+  <p class="suave">El número es el que escribe el cliente para pedir. Los cambios se ven de inmediato en WhatsApp.</p>
+  <table class="responsiva">
+    <thead><tr><th>#</th><th>Producto</th><th>Precio</th><th>Agotado</th><th>Borrar</th></tr></thead>
+    {% for num, item in negocio.menu.items() %}
+    <tr>
+      <td><strong>{{ num }}</strong></td>
+      <td><input type="text" name="nombre_{{ num }}" value="{{ item.nombre }}" maxlength="60" required></td>
+      <td><input type="text" name="precio_{{ num }}" value="{{ item.precio }}" inputmode="numeric" required></td>
+      <td><label><input type="checkbox" name="agotado_{{ num }}" {{ "checked" if num in agotados }}> agotado</label></td>
+      <td><label><input type="checkbox" name="borrar_{{ num }}"> borrar</label></td>
+    </tr>
+    {% endfor %}
+    <tr>
+      <td>+</td>
+      <td><input type="text" name="nuevo_nombre" placeholder="Producto nuevo (opcional)" maxlength="60"></td>
+      <td><input type="text" name="nuevo_precio" placeholder="Precio" inputmode="numeric"></td>
+      <td colspan="2"></td>
+    </tr>
+  </table>
+  <p><button class="principal">Guardar menú</button></p>
+</form>
+{% endblock %}

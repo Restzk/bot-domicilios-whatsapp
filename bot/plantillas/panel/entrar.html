@@ -1,0 +1,13 @@
+{% extends "panel/base.html" %}
+{% block titulo %}Entrar{% endblock %}
+{% block contenido %}
+<div class="tarjeta" style="max-width:380px;margin:40px auto">
+  <h1>Panel del restaurante</h1>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p><label>Negocio<br><input type="text" name="negocio" autocomplete="username" placeholder="ej: don-mario" required></label></p>
+    <p><label>Clave<br><input type="password" name="clave" autocomplete="current-password" required></label></p>
+    <button class="principal">Entrar</button>
+  </form>
+</div>
+{% endblock %}

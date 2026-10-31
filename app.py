@@ -10,7 +10,7 @@ import os
 
 from flask import Flask, request
 
-from bot import config, db, dueno, flujo, pagos, textos, whatsapp
+from bot import cola, config, db, dueno, flujo, negocios, pagos, panel, textos, whatsapp
 
 log = logging.getLogger("domicilios")
 
@@ -41,8 +41,7 @@ def procesar_mensaje(phone_id, negocio_id, msg):
         resultado = dueno.manejar(negocio_id, negocio, msg["text"]["body"])
         if resultado:
             respuesta, avisos = resultado
-            for tel_cliente, texto in avisos:
-                whatsapp.enviar(phone_id, tel_cliente, texto)
+            dueno.enviar_avisos(negocio, avisos)
             whatsapp.enviar(phone_id, telefono, respuesta)
             return
     if tipo == "text":
@@ -88,6 +87,7 @@ def crear_app():
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             return "ok", 200
+        negocios.refrescar()  # por si el dueño cambió menú, zonas u horario desde el panel
         # Meta puede agrupar varios mensajes en un solo aviso: se recorren todos
         for entry in data.get("entry") or []:
             for change in entry.get("changes") or []:
@@ -97,11 +97,9 @@ def crear_app():
                 if negocio_id is None:
                     continue  # número que no es de ningún negocio registrado
                 for msg in value.get("messages") or []:  # sin "messages": confirmaciones de lectura, etc.
-                    try:
-                        procesar_mensaje(phone_id, negocio_id, msg)
-                    except Exception:
-                        # Siempre 200: si respondemos error, Meta reintenta el mismo mensaje una y otra vez
-                        log.exception("Error procesando mensaje de WhatsApp")
+                    # Se procesa en segundo plano y se responde 200 ya: si tardamos, Meta reenvía el aviso.
+                    # Los errores quedan en el log (la cola los atrapa) y nunca devuelven 500 a Meta.
+                    cola.encolar(msg.get("from"), procesar_mensaje, phone_id, negocio_id, msg)
         return "ok", 200
 
     @app.post("/webhook-pagos/<negocio_id>")  # Wompi llama aquí cada vez que cambia un pago
@@ -109,12 +107,15 @@ def crear_app():
         evento = request.get_json(silent=True)
         if not isinstance(evento, dict):
             return "", 400
+        negocios.refrescar()
         codigo, resultado = pagos.procesar_evento_pago(negocio_id, evento, request.headers.get("X-Event-Checksum"))
-        if resultado:  # avisarle al cliente por WhatsApp
-            whatsapp.enviar(config.NEGOCIOS[negocio_id]["phone_id"], resultado["pedido"]["telefono"],
-                            textos.texto_resultado_pago(resultado))
+        if resultado:  # avisarle al cliente por WhatsApp (en segundo plano)
+            telefono = resultado["pedido"]["telefono"]
+            cola.encolar(telefono, whatsapp.enviar, config.NEGOCIOS[negocio_id]["phone_id"], telefono,
+                         textos.texto_resultado_pago(resultado))
         return "", codigo  # Wompi reintenta si no recibe 200
 
+    panel.registrar(app)
     return app
 
 

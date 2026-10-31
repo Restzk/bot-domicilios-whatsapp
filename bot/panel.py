@@ -1,0 +1,302 @@
+"""
+PANEL WEB: la página donde cada restaurante ve sus pedidos y cambia menú, precios, zonas y horario.
+  https://TU-DOMINIO/panel        (la clave se crea con: python admin.py clave <negocio>)
+
+Seguridad:
+- Claves guardadas solo como hash (werkzeug), y bloqueo tras varios intentos fallidos.
+- Cookie de sesión firmada con PANEL_SECRET_KEY, solo por HTTPS, inaccesible para JavaScript.
+- Cada formulario lleva un token anti-CSRF: otra página no puede enviar formularios en nombre del dueño.
+- Cada restaurante solo ve y toca lo suyo (el negocio sale de la sesión, nunca de la URL).
+- El phone_id de WhatsApp y el prefijo de las llaves NO se editan aquí (solo con admin.py): si un dueño
+  pudiera cambiarlos, podría quedarse con los mensajes de otro restaurante.
+Sin PANEL_SECRET_KEY el panel queda apagado.
+"""
+import copy
+import json
+import os
+import re
+import secrets
+import time
+from datetime import timedelta
+from functools import wraps
+
+from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for)
+from werkzeug.security import check_password_hash
+
+from . import config, db, dueno, negocios
+from .calculos import plata
+
+bp = Blueprint("panel", __name__, url_prefix="/panel", template_folder="plantillas")
+INTENTOS_MAX = 5              # intentos fallidos de clave permitidos...
+VENTANA_INTENTOS = 15 * 60    # ...en esta cantidad de segundos, por dirección IP
+_fallos = {}                  # ip -> [momentos de cada intento fallido]
+ACCIONES = ("pagado", "rechazar", "salio", "cancelar")
+HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+def registrar(app):
+    """Conecta el panel a la app de Flask con una configuración de cookies segura."""
+    app.config.update(
+        SECRET_KEY=os.environ.get("PANEL_SECRET_KEY"),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("PANEL_COOKIE_SEGURA", "1") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+    )
+    app.register_blueprint(bp)
+
+
+# ---------------------------------------------------------------- seguridad
+@bp.before_request
+def antes():
+    if not current_app.config.get("SECRET_KEY"):
+        return "Panel desactivado: falta la variable PANEL_SECRET_KEY.", 503
+    negocios.refrescar()
+    if request.method == "POST":
+        enviado = request.form.get("csrf", "")
+        if not session.get("csrf") or not secrets.compare_digest(enviado, session["csrf"]):
+            abort(400, "Formulario vencido. Recarga la página e inténtalo de nuevo.")
+
+
+@bp.after_request
+def cabeceras(respuesta):
+    respuesta.headers["X-Frame-Options"] = "DENY"  # nadie puede meter el panel dentro de otra página
+    respuesta.headers["X-Content-Type-Options"] = "nosniff"
+    respuesta.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'"
+    respuesta.headers["Cache-Control"] = "no-store"  # los pedidos tienen datos personales
+    return respuesta
+
+
+@bp.app_context_processor
+def para_plantillas():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(32)
+    return {"csrf": session["csrf"], "plata": plata}
+
+
+@bp.app_template_filter("fromjson")
+def _fromjson(texto):
+    return json.loads(texto)
+
+
+def requiere_entrar(vista):
+    @wraps(vista)
+    def envoltura(*args, **kwargs):
+        negocio_id = session.get("negocio_id")
+        if negocio_id not in config.NEGOCIOS:
+            return redirect(url_for("panel.entrar"))
+        return vista(negocio_id, config.NEGOCIOS[negocio_id], *args, **kwargs)
+    return envoltura
+
+
+def _bloqueado(ip):
+    ahora = time.monotonic()
+    _fallos[ip] = [t for t in _fallos.get(ip, []) if ahora - t < VENTANA_INTENTOS]
+    return len(_fallos[ip]) >= INTENTOS_MAX
+
+
+# ---------------------------------------------------------------- entrar / salir
+@bp.route("/entrar", methods=["GET", "POST"])
+def entrar():
+    if request.method == "POST":
+        ip = request.remote_addr or "?"
+        if _bloqueado(ip):
+            flash("Demasiados intentos. Espera 15 minutos.")
+            return render_template("panel/entrar.html"), 429
+        negocio_id = request.form.get("negocio", "").strip().lower()
+        clave_hash = db.clave_panel(negocio_id)
+        if clave_hash and check_password_hash(clave_hash, request.form.get("clave", "")):
+            _fallos.pop(ip, None)
+            session.clear()  # sesión nueva al entrar: evita reusar una sesión anterior
+            session.permanent = True
+            session["negocio_id"] = negocio_id
+            session["csrf"] = secrets.token_urlsafe(32)
+            return redirect(url_for("panel.inicio"))
+        _fallos.setdefault(ip, []).append(time.monotonic())
+        flash("Negocio o clave incorrectos.")  # mismo mensaje en ambos casos: no revela qué negocios existen
+    return render_template("panel/entrar.html")
+
+
+@bp.post("/salir")
+def salir():
+    session.clear()
+    return redirect(url_for("panel.entrar"))
+
+
+# ---------------------------------------------------------------- pedidos
+@bp.get("/")
+@requiere_entrar
+def inicio(negocio_id, negocio):
+    return render_template("panel/pedidos.html", negocio=negocio, pedidos=db.pedidos_por_atender(negocio_id, 50),
+                           pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
+                           acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO)
+
+
+@bp.post("/pedidos/<int:pedido_id>/<accion>")
+@requiere_entrar
+def accion_pedido(negocio_id, negocio, pedido_id, accion):
+    if accion not in ACCIONES:
+        abort(404)
+    # Mismas reglas que los comandos por WhatsApp: una sola lógica para los dos paneles
+    respuesta, avisos = dueno.manejar(negocio_id, negocio, f"{accion} {pedido_id}")
+    dueno.enviar_avisos(negocio, avisos)
+    flash(respuesta)
+    return redirect(url_for("panel.inicio"))
+
+
+@bp.post("/pausa")
+@requiere_entrar
+def pausa(negocio_id, negocio):
+    pausado = not db.esta_pausado(negocio_id)
+    db.pausar(negocio_id, pausado)
+    flash("⏸️ Bot en pausa: no toma pedidos nuevos." if pausado else "▶️ El bot vuelve a tomar pedidos.")
+    return redirect(url_for("panel.inicio"))
+
+
+# ---------------------------------------------------------------- menú
+def _entero(texto, minimo, maximo):
+    """Número entero dentro de un rango, o None. Acepta "28.000" o "28000"."""
+    limpio = re.sub(r"[.\s$]", "", texto or "")
+    return int(limpio) if limpio.isdecimal() and minimo <= int(limpio) <= maximo else None
+
+
+def _texto(valor, maximo):
+    limpio = " ".join((valor or "").split())
+    return limpio if 1 <= len(limpio) <= maximo else None
+
+
+@bp.route("/menu", methods=["GET", "POST"])
+@requiere_entrar
+def menu(negocio_id, negocio):
+    if request.method == "POST":
+        nuevo = copy.deepcopy(negocio)
+        errores = []
+        agotados = {}  # producto -> agotado; se aplica solo si todo el formulario está bien
+        for num in list(nuevo["menu"]):
+            if request.form.get(f"borrar_{num}"):
+                del nuevo["menu"][num]
+                agotados[num] = False
+                continue
+            nombre = _texto(request.form.get(f"nombre_{num}"), 60)
+            precio = _entero(request.form.get(f"precio_{num}"), 0, 10_000_000)
+            if nombre is None or precio is None:
+                errores.append(f"Producto {num}: revisa el nombre y el precio.")
+                continue
+            nuevo["menu"][num] = {"nombre": nombre, "precio": precio}
+            agotados[num] = bool(request.form.get(f"agotado_{num}"))
+        if request.form.get("nuevo_nombre"):
+            nombre = _texto(request.form.get("nuevo_nombre"), 60)
+            precio = _entero(request.form.get("nuevo_precio"), 0, 10_000_000)
+            if nombre is None or precio is None:
+                errores.append("Producto nuevo: revisa el nombre y el precio.")
+            else:
+                nuevo["menu"][max(nuevo["menu"], default=0) + 1] = {"nombre": nombre, "precio": precio}
+        if not nuevo["menu"]:
+            errores.append("El menú no puede quedar vacío.")
+        if errores:
+            for e in errores:
+                flash(e)
+        else:
+            negocios.guardar(negocio_id, nuevo)
+            for num, agotado in agotados.items():
+                db.marcar_agotado(negocio_id, num, agotado)
+            flash("✅ Menú guardado. Los clientes ya lo ven así.")
+        return redirect(url_for("panel.menu"))
+    return render_template("panel/menu.html", negocio=negocio, agotados=db.agotados(negocio_id))
+
+
+# ---------------------------------------------------------------- datos del negocio
+@bp.route("/negocio", methods=["GET", "POST"])
+@requiere_entrar
+def datos_negocio(negocio_id, negocio):
+    if request.method == "POST":
+        nuevo, errores = _leer_formulario_negocio(negocio, request.form)
+        if errores:
+            for e in errores:
+                flash(e)
+        else:
+            negocios.guardar(negocio_id, nuevo)
+            flash("✅ Datos guardados.")
+        return redirect(url_for("panel.datos_negocio"))
+    return render_template("panel/negocio.html", negocio=negocio, dias=config.DIAS)
+
+
+def _leer_formulario_negocio(negocio, form):
+    """Devuelve (negocio_actualizado, errores). Valida todo antes de guardar nada."""
+    nuevo = copy.deepcopy(negocio)
+    errores = []
+
+    nombre = _texto(form.get("nombre"), 60)
+    if nombre is None:
+        errores.append("El nombre no puede estar vacío.")
+    else:
+        nuevo["nombre"] = nombre
+    nuevo["emoji"] = (form.get("emoji") or "🍽️").strip()[:4] or "🍽️"
+
+    tel = re.sub(r"\D", "", form.get("dueno_telefono", ""))
+    if tel and not 10 <= len(tel) <= 15:
+        errores.append("El WhatsApp del dueño debe tener indicativo y número, ej: 573001234567.")
+    nuevo["dueno_telefono"] = tel or None
+    nuevo["plantilla_aviso"] = _texto(form.get("plantilla_aviso"), 60)
+    politica = (form.get("politica_datos") or "").strip()
+    if politica and not re.fullmatch(r"https://[^\s<>\"]{4,300}", politica):
+        errores.append("El link de la política de datos debe empezar por https://")
+    nuevo["politica_datos"] = politica or None
+
+    # Pagos
+    nuevo["pagos"]["efectivo"] = bool(form.get("efectivo"))
+    transferencia = _texto(form.get("transferencia"), 200)
+    if transferencia:
+        nuevo["pagos"]["transferencia"] = transferencia
+    else:
+        nuevo["pagos"].pop("transferencia", None)  # vacío = desactivada
+    minutos = _entero(form.get("minutos_expira"), 5, 120)
+    if minutos is None:
+        errores.append("La duración del link de pago debe estar entre 5 y 120 minutos.")
+    else:
+        nuevo["pagos"].setdefault("link", {})["minutos_expira"] = minutos
+
+    # Horario
+    horario = {}
+    for d in range(7):
+        if form.get(f"cerrado_{d}"):
+            continue
+        abre, cierra = form.get(f"abre_{d}", ""), form.get(f"cierra_{d}", "")
+        if not HORA.fullmatch(abre) or not HORA.fullmatch(cierra):
+            errores.append(f"{config.DIAS[d]}: escribe las horas como HH:MM (24 horas), o marca cerrado.")
+            continue
+        horario[d] = (abre, cierra)
+    nuevo["horario"] = horario
+
+    # Zonas
+    zonas = {}
+    for num, zona in negocio["zonas"].items():
+        if form.get(f"zona_borrar_{num}"):
+            continue
+        fila = _leer_zona(form, f"zona_{{}}_{num}")
+        if fila is None:
+            errores.append(f"Zona {zona['nombre']}: revisa nombre, costo y mínimo.")
+            continue
+        zonas[num] = fila
+    if form.get("zona_nombre_nueva"):
+        fila = _leer_zona(form, "zona_{}_nueva")
+        if fila is None:
+            errores.append("Zona nueva: revisa nombre, costo y mínimo.")
+        else:
+            zonas[max(zonas, default=0) + 1] = fila
+    if not zonas:
+        errores.append("Debe quedar al menos una zona de entrega.")
+    nuevo["zonas"] = zonas
+    if not any([nuevo["pagos"].get("efectivo"), nuevo["pagos"].get("transferencia")]) and \
+            not all(nuevo["pagos"].get("link", {}).get(k) for k in negocios.LLAVES_WOMPI):
+        errores.append("Debe quedar al menos una forma de pago activa.")
+    return nuevo, errores
+
+
+def _leer_zona(form, patron):
+    nombre = _texto(form.get(patron.format("nombre")), 40)
+    costo = _entero(form.get(patron.format("costo")), 0, 1_000_000)
+    minimo = _entero(form.get(patron.format("minimo")), 0, 10_000_000)
+    if nombre is None or costo is None or minimo is None:
+        return None
+    return {"nombre": nombre, "costo": costo, "minimo": minimo}

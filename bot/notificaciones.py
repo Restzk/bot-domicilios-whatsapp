@@ -93,6 +93,13 @@ def comprobante_recibido(negocio, pedido, media_id):
             resumen=f"Comprobante de transferencia del pedido #{pedido['id']} por {plata(pedido['total'])}")
 
 
+def datos_borrados(negocio, telefono, cantidad_pedidos):
+    """Sin datos personales en el aviso: solo el teléfono enmascarado."""
+    _avisar(negocio, f"🗑️ [DATOS BORRADOS] El cliente {whatsapp.telefono_oculto(telefono)} pidió borrar sus datos "
+                     f"(Ley 1581). Se anonimizaron {cantidad_pedidos} pedido(s); las ventas del resumen no cambian.",
+            resumen="Un cliente pidió borrar sus datos (Ley 1581)")
+
+
 def ubicacion_recibida(negocio, pedido, ubicacion):
     _avisar(negocio, f"📍 [UBICACIÓN] pedido #{pedido['id']} de {pedido['nombre']}: {link_mapa(ubicacion)}",
             resumen=f"El cliente del pedido #{pedido['id']} mandó su ubicación")

@@ -1,0 +1,38 @@
+"""
+COLA: trabajo en segundo plano para que el servidor le responda a Meta al instante.
+Meta reenvía el aviso si tardamos, y mandar un WhatsApp (o reenviar una imagen) puede tardar segundos.
+
+Hay varias filas, cada una con un solo trabajador. Todo lo de un mismo cliente cae siempre en la
+misma fila, así sus mensajes se procesan en orden (un "2" no se adelanta a un "1"), mientras que
+clientes distintos se atienden en paralelo.
+
+Límite honesto: la cola vive en la memoria del proceso. Si el servidor se reinicia con mensajes en
+espera, esos se pierden. Para mucho volumen conviene una cola externa (Redis + un trabajador aparte).
+En las pruebas (COLA_SINCRONA=1) todo corre en el momento, para poder revisar el resultado.
+"""
+import logging
+import os
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+log = logging.getLogger("domicilios")
+FILAS = 4
+_filas = []
+
+
+def _seguro(funcion, *args):
+    try:
+        funcion(*args)
+    except Exception:
+        # Un error con un cliente nunca debe tumbar la fila ni afectar a los demás
+        log.exception("Error en un trabajo de la cola (%s)", getattr(funcion, "__name__", funcion))
+
+
+def encolar(clave, funcion, *args):
+    """Ejecuta funcion(*args) en segundo plano, en la fila que le toca a "clave" (normalmente el teléfono)."""
+    if os.environ.get("COLA_SINCRONA") == "1":
+        _seguro(funcion, *args)
+        return
+    if not _filas:
+        _filas.extend(ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"cola-{i}") for i in range(FILAS))
+    _filas[zlib.crc32(str(clave).encode()) % FILAS].submit(_seguro, funcion, *args)

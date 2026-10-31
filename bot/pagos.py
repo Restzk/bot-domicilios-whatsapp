@@ -127,7 +127,7 @@ def procesar_evento_pago(negocio_id, evento, checksum_header=None):
         return 400, None
 
     expirar_pedidos_vencidos()
-    resultado = _aplicar_pago(negocio_id, referencia, estado_wompi, monto, moneda, tx.get("id"))
+    resultado = db.registrar_pago_wompi(negocio_id, referencia, estado_wompi, monto, moneda, tx.get("id"))
     # Los avisos van DESPUÉS de cerrar la transacción: mandar un WhatsApp tarda segundos y no debe
     # dejar la base bloqueada para los demás clientes, ni deshacer el pago si el aviso falla.
     # Si el aviso falla se registra y se responde 200 igual: un reintento de Wompi ya no avisaría
@@ -140,37 +140,3 @@ def procesar_evento_pago(negocio_id, evento, checksum_header=None):
     except Exception:
         log.exception("No se pudo avisar al negocio del pago del pedido %s", resultado["pedido"]["id"])
     return 200, resultado
-
-
-def _aplicar_pago(negocio_id, referencia, estado_wompi, monto, moneda, wompi_id):
-    """Cambia el estado del pedido según el aviso. Devuelve None (nada cambió) o el resultado.
-    Cada UPDATE solo aplica desde ciertos estados, así un aviso repetido no hace nada."""
-    with db.db() as con:
-        pedido = db.pedido_por_referencia(con, negocio_id, referencia)
-        if pedido is None:
-            return None  # referencia que no es nuestra: 200 para que Wompi no reintente
-
-        if estado_wompi == "APPROVED":
-            if monto != pedido["total"] * 100 or moneda != "COP":
-                # El valor pagado no coincide con el pedido: no se despacha, lo revisa una persona.
-                # Nunca se baja de APROBADO a REVISAR, ni se vuelve a alertar si ya estaba en REVISAR.
-                cur = con.execute("UPDATE pedidos SET estado_pago='REVISAR', wompi_id=? "
-                                  "WHERE id=? AND estado_pago NOT IN ('APROBADO', 'REVISAR')",
-                                  (wompi_id, pedido["id"]))
-                return {"pedido": pedido, "estado": "REVISAR", "tardio": False} if cur.rowcount else None
-            cur = con.execute(
-                "UPDATE pedidos SET estado_pago='APROBADO', wompi_id=?, pagado=? "
-                "WHERE id=? AND estado_pago!='APROBADO'", (wompi_id, db.ahora_utc(), pedido["id"]))
-            if cur.rowcount == 0:
-                return None
-            # El dinero llegó, aunque tarde o tras un rechazo previo (el cliente pudo reintentar
-            # con el mismo link): nunca se ignora, pero se confirma con el cliente antes de despachar
-            tardio = pedido["estado_pago"] != "PENDIENTE" or pedido["entrega"] == "CANCELADO"
-            return {"pedido": pedido, "estado": "APROBADO", "tardio": tardio}
-
-        if estado_wompi in ("DECLINED", "ERROR", "VOIDED"):
-            cur = con.execute("UPDATE pedidos SET estado_pago='RECHAZADO', wompi_id=? "
-                              "WHERE id=? AND estado_pago='PENDIENTE'", (wompi_id, pedido["id"]))
-            if cur.rowcount:
-                return {"pedido": pedido, "estado": "RECHAZADO", "tardio": False}
-    return None
