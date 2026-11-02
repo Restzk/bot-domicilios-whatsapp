@@ -1,4 +1,4 @@
-"""Pruebas de admin.py, respaldo.py y del vencimiento de links al consultar pedidos."""
+"""Pruebas de admin.py, respaldos y del vencimiento de links al consultar pedidos."""
 import contextlib
 import io
 import json
@@ -13,7 +13,7 @@ from unittest import mock
 from werkzeug.security import check_password_hash
 
 import admin
-import respaldo
+from bot import respaldos
 from bot import config, db, dueno
 from tests.test_pagos import pedir_con_link
 
@@ -90,7 +90,7 @@ class TestRespaldo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as carpeta:
             for i in range(4):  # copias "viejas" con nombres anteriores
                 Path(carpeta, f"pedidos-2026010{i}-000000.db").write_bytes(b"")
-            copia = respaldo.respaldar(carpeta=carpeta, guardar=2)
+            copia = respaldos.respaldar(carpeta=carpeta, guardar=2)
             with closing(sqlite3.connect(copia)) as con:
                 tablas = {f[0] for f in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertTrue({"pedidos", "negocios", "sesiones"} <= tablas)

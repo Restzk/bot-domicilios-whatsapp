@@ -14,9 +14,19 @@ from .calculos import plata, total
 from .textos import link_mapa, texto_cambio
 
 
+def _a_consola(texto):
+    """Copia del aviso en la consola (sirve en el simulador y en los logs del hosting). Si la consola no
+    soporta emojis (algunas de Windows o de servidores), se cambian por "?" en vez de fallar: un registro
+    nunca debe impedir que el pedido se guarde ni que el aviso le llegue al dueño."""
+    try:
+        print(f"\n{texto}\n")
+    except UnicodeEncodeError:
+        print(f"\n{texto}\n".encode("ascii", "replace").decode("ascii"))
+
+
 def _avisar(negocio, texto, imagen=None, resumen=None):
     """resumen: texto corto de una línea para la plantilla (si no se da, se usa la primera línea)."""
-    print(f"\n{texto}\n")
+    _a_consola(texto)
     dueno = negocio.get("dueno_telefono")
     if not dueno:
         return

@@ -1,0 +1,73 @@
+"""
+TAREAS: trabajo que el bot hace solo, sin que nadie escriba, mientras el servidor está prendido.
+  - Cada CADA_CUANTO minutos: marca como vencidos los links de pago que ya expiraron.
+  - Una vez al día, desde la HORA_RESPALDO (hora de Colombia): copia de seguridad de la base.
+
+Va por dentro del bot porque en Render o Railway una tarea programada aparte (Cron Job) no puede leer
+el disco del bot. Si el servidor tiene varios procesos, la base decide quién hace el respaldo del día
+(db.reclamar_tarea), así nunca se hace dos veces. Si falla, se vuelve a intentar en la siguiente vuelta,
+y /salud avisa si lleva más de DIAS_SIN_RESPALDO sin hacerse (para que el monitor te mande una alerta).
+"""
+import logging
+import os
+import threading
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from . import db, pagos, respaldos
+
+log = logging.getLogger("domicilios")
+CADA_CUANTO = 10 * 60          # segundos entre vueltas
+DIAS_SIN_RESPALDO = 2          # más que esto sin copia de seguridad = /salud responde error
+_hilo = None
+
+
+def _ahora():
+    return datetime.now(ZoneInfo(os.environ.get("ZONA_HORARIA", "America/Bogota")))
+
+
+def una_vuelta(ahora=None):
+    """Lo que se hace en cada vuelta. Devuelve la ruta del respaldo si le tocó hacerlo hoy, o None."""
+    ahora = ahora or _ahora()
+    pagos.expirar_pedidos_vencidos()
+    if ahora.hour < int(os.environ.get("RESPALDO_HORA", "4")):
+        return None
+    hoy, anterior = ahora.date().isoformat(), db.ultima_vez("respaldo") or ""
+    if not db.reclamar_tarea("respaldo", hoy):
+        return None  # ya se hizo hoy (este proceso u otro)
+    try:
+        ruta = respaldos.respaldar()
+    except Exception:
+        db.soltar_tarea("respaldo", hoy, anterior)  # se reintenta en la siguiente vuelta
+        log.exception("Falló el respaldo diario de la base de datos")
+        return None
+    log.info("Respaldo diario guardado en %s", ruta)
+    return ruta
+
+
+def respaldo_atrasado(ahora=None):
+    """True si ya hubo respaldos pero el último es de hace más de DIAS_SIN_RESPALDO días."""
+    ultima = db.ultima_vez("respaldo")
+    if not ultima:
+        return False  # recién publicado: todavía no ha tocado el primero
+    limite = ((ahora or _ahora()) - timedelta(days=DIAS_SIN_RESPALDO)).date().isoformat()
+    return ultima < limite
+
+
+def _ciclo():
+    while True:
+        try:
+            una_vuelta()
+        except Exception:
+            log.exception("Error en las tareas automáticas")
+        time.sleep(CADA_CUANTO)
+
+
+def iniciar():
+    """Arranca las tareas en segundo plano (una sola vez por proceso). Se apagan con TAREAS_AUTOMATICAS=0."""
+    global _hilo
+    if os.environ.get("TAREAS_AUTOMATICAS", "1") != "1" or (_hilo and _hilo.is_alive()):
+        return
+    _hilo = threading.Thread(target=_ciclo, name="tareas", daemon=True)
+    _hilo.start()

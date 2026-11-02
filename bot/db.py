@@ -125,6 +125,11 @@ def iniciar_db():
                 momento      TEXT NOT NULL       -- cuándo falló la clave
             )""")
         con.execute("CREATE INDEX IF NOT EXISTS intentos_por_clave ON intentos_panel (clave, momento)")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS tareas (
+                nombre       TEXT PRIMARY KEY,   -- "respaldo"
+                ultima       TEXT NOT NULL       -- fecha (YYYY-MM-DD) de la última vez que se hizo
+            )""")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
         for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT"):
             _agregar_columna(con, "pedidos", columna)
@@ -241,6 +246,29 @@ def intentos_fallidos(clave, segundos):
 def borrar_intentos(*claves):
     with db() as con:
         con.executemany("DELETE FROM intentos_panel WHERE clave=?", [(c,) for c in claves])
+
+
+# ---------------------------------------------------------------- tareas diarias
+def reclamar_tarea(nombre, fecha):
+    """True solo para el primero que la pida en esa fecha: si hay varios procesos del servidor,
+    la tarea (p. ej. el respaldo) se hace una sola vez al día."""
+    with db() as con:
+        con.execute("INSERT OR IGNORE INTO tareas (nombre, ultima) VALUES (?, '')", (nombre,))
+        cur = con.execute("UPDATE tareas SET ultima=? WHERE nombre=? AND ultima < ?", (fecha, nombre, fecha))
+        return cur.rowcount == 1
+
+
+def soltar_tarea(nombre, fecha, anterior):
+    """Si la tarea falló, se devuelve la fecha anterior para que se vuelva a intentar."""
+    with db() as con:
+        con.execute("UPDATE tareas SET ultima=? WHERE nombre=? AND ultima=?", (anterior, nombre, fecha))
+
+
+def ultima_vez(nombre):
+    """Fecha (YYYY-MM-DD) de la última vez que se hizo la tarea, o None si nunca."""
+    with db() as con:
+        fila = con.execute("SELECT ultima FROM tareas WHERE nombre=?", (nombre,)).fetchone()
+    return fila["ultima"] if fila and fila["ultima"] else None
 
 
 # ---------------------------------------------------------------- pausa

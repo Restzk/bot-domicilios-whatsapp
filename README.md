@@ -57,7 +57,7 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 ```
 app.py                 servidor Flask (puertas de entrada de Meta y Wompi, y el panel web)
 admin.py               crear restaurantes, claves del panel, número de WhatsApp, exportar/importar
-respaldo.py            copia de seguridad diaria de la base de datos
+respaldo.py            copia de seguridad extra, a mano (la diaria es automática)
 simulador.py           conversar con el bot desde la terminal
 Procfile               comando de arranque para el hosting
 bot/
@@ -73,6 +73,8 @@ bot/
   panel.py             panel web del restaurante
   plantillas/panel/    páginas HTML del panel
   cola.py              trabajo en segundo plano
+  tareas.py            respaldo diario y vencimiento de links, automáticos
+  respaldos.py         la copia de seguridad de la base
   whatsapp.py          enviar mensajes e imágenes por la API de Meta
   flujo.py             la conversación (máquina de estados)
 tests/                 pruebas automáticas (tests/__init__.py pone llaves de prueba y una base temporal)
@@ -111,11 +113,14 @@ SQLite y para la cola en memoria (con varios procesos, cada uno tendría su prop
    misma IP).
 3. **HTTPS**: Render y Railway lo dan solos. En un VPS usa Caddy o Nginx + Let's Encrypt.
 4. **Webhooks**: en Meta, `https://TU-DOMINIO/webhook`; en Wompi, `https://TU-DOMINIO/webhook-pagos/<negocio>`.
-5. **Copias de seguridad**: programa `python respaldo.py` una vez al día (Render: "Cron Job" con el mismo
-   disco; VPS: `crontab -e` → `0 4 * * * cd /ruta/del/bot && .venv/bin/python respaldo.py`). Pon
-   `RESPALDOS_DIR=/data/respaldos` para que las copias queden en el disco persistente. Cada cierto tiempo
-   descarga una copia a un lugar privado: si el disco del hosting se daña, se pierde junto con las copias.
+5. **Copias de seguridad: son automáticas.** El bot hace una copia de la base todos los días desde las 4 a. m.
+   (hora de Colombia), por dentro, sin programar nada en el hosting. (En Render y Railway una tarea programada
+   aparte no podría leer el disco del bot.) Pon `RESPALDOS_DIR=/data/respaldos` para que las copias queden en
+   el disco persistente. Cada cierto tiempo descarga una copia a un lugar privado: si el disco del hosting se
+   daña, se pierde junto con las copias. Para una copia extra a mano: `python respaldo.py`.
 6. **Monitor**: crea una alerta gratuita en UptimeRobot que revise `https://TU-DOMINIO/salud` cada 5 minutos.
+   `/salud` responde error si el bot está caído **o si la copia de seguridad lleva más de 2 días sin hacerse**,
+   así te enteras de los dos problemas con una sola alerta.
 7. **Restaurantes**: entra al servidor (Render: "Shell") y usa `python admin.py` (ver abajo).
 
 ## Agregar un restaurante (sin tocar código)
@@ -165,6 +170,8 @@ Copia `.env.example` como `.env` y llénalo (en el hosting se ponen como variabl
 | `PANEL_COOKIE_SEGURA` | `1` (por defecto): la cookie del panel solo viaja por HTTPS. Ponlo en `0` solo para probar en tu PC |
 | `PROXIES_CONFIABLES` | cuántos proxies hay delante del bot: `1` en Render/Railway, `0` (por defecto) en tu PC |
 | `RESPALDOS_DIR` / `RESPALDOS_A_GUARDAR` | carpeta de las copias de seguridad (por defecto `respaldos/`) y cuántas guardar (14) |
+| `RESPALDO_HORA` / `ZONA_HORARIA` | desde qué hora se hace la copia diaria (por defecto `4`) y en qué zona horaria (`America/Bogota`) |
+| `TAREAS_AUTOMATICAS` | `1` (por defecto): copia diaria y vencimiento de links en segundo plano. `0` las apaga |
 | `<PREFIJO>_WOMPI_PUBLIC` / `_INTEGRITY` / `_EVENTS` | llaves de Wompi de cada negocio (ej: `DONMARIO_WOMPI_PUBLIC`) |
 | `DONMARIO_PHONE_ID`, `DONMARIO_DUENO_TEL`, `DONMARIO_PLANTILLA_AVISO`, `DONMARIO_POLITICA_URL` | solo para el negocio de ejemplo: se copian a la base la primera vez que arranca; después se cambian en el panel |
 

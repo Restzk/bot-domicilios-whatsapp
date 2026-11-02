@@ -11,7 +11,7 @@ import os
 from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from bot import cola, config, db, dueno, flujo, negocios, pagos, panel, textos, whatsapp
+from bot import cola, config, db, dueno, flujo, negocios, pagos, panel, tareas, textos, whatsapp
 
 log = logging.getLogger("domicilios")
 
@@ -77,6 +77,9 @@ def crear_app():
 
     @app.get("/salud")  # para que el hosting o un monitor compruebe que el bot está vivo
     def salud():
+        # Si la copia de seguridad diaria lleva días sin hacerse, el monitor (UptimeRobot) te avisa
+        if tareas.respaldo_atrasado():
+            return "respaldo atrasado: revisa los logs del servidor", 503
         return "ok", 200
 
     @app.get("/webhook")  # Meta llama aquí una vez para verificar tu servidor
@@ -124,6 +127,7 @@ def crear_app():
         return "", codigo  # Wompi reintenta si no recibe 200
 
     panel.registrar(app)
+    tareas.iniciar()  # respaldo diario y vencimiento de links, en segundo plano
     return app
 
 

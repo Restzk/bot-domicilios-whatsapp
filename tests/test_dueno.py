@@ -61,7 +61,9 @@ class TestComandosDelDueno(unittest.TestCase):
         self.assertFalse(db.esta_pausado("don-mario"))
 
     def test_el_dueno_puede_probar_el_bot_como_cliente(self):
-        self.assertIn("Bienvenido", dict(self.enviados("hola"))[DUENO])
+        # El webhook usa la hora real: sin esto la prueba fallaba los lunes (el negocio de ejemplo cierra)
+        with mock.patch("bot.horario.esta_abierto", return_value=True):
+            self.assertIn("Bienvenido", dict(self.enviados("hola"))[DUENO])
 
 
 class TestSpam(unittest.TestCase):
