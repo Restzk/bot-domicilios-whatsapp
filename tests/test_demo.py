@@ -26,6 +26,10 @@ class TestDemo(unittest.TestCase):
     def setUp(self):
         demo.reiniciar()
         self.c = self.app.test_client()
+        # Las pruebas escriben mucho más rápido que una persona: el anti-spam se prueba aparte, más abajo
+        self.sin_antispam = mock.patch("bot.antispam.es_spam", return_value=False)
+        self.sin_antispam.start()
+        self.addCleanup(self.sin_antispam.stop)
 
     def tearDown(self):
         demo.reiniciar()  # no deja pedidos de la demo que puedan mezclarse con otras pruebas
@@ -96,6 +100,31 @@ class TestDemo(unittest.TestCase):
         self.assertEqual(self.c.get("/demo/mensajes").get_json(), [])
         with db.db() as con:
             self.assertEqual(con.execute("SELECT COUNT(*) FROM pedidos WHERE negocio_id='demo'").fetchone()[0], 0)
+
+    def test_antispam_en_la_demo(self):
+        self.sin_antispam.stop()  # aquí sí, con la regla real
+        from bot import antispam
+        for _ in range(antispam.MAX_EN_RAFAGA + 5):
+            self.c.post("/demo/cliente", json={"texto": "hola"})
+        chat = self.chat("cliente")
+        respuestas_del_bot = [m for m in chat if m["de"] == "bot"]
+        avisos = [m for m in chat if m["de"] == "sistema"]
+        self.assertEqual(len(respuestas_del_bot), antispam.MAX_EN_RAFAGA)  # los demás se ignoran
+        self.assertEqual(len(avisos), 1)  # el aviso sale una sola vez por ráfaga, no por cada mensaje
+        self.assertIn("anti-spam", avisos[0]["texto"])
+        self.c.post("/demo/ubicacion")  # los botones de ubicación y comprobante también cuentan
+        self.assertNotEqual(self.chat("cliente")[-1]["de"], "bot")
+        demo.reiniciar()  # reiniciar la demo también limpia el contador
+        self.c.post("/demo/cliente", json={"texto": "hola"})
+        self.assertEqual(self.chat("cliente")[-1]["de"], "bot")
+        self.sin_antispam.start()
+
+    def test_el_dueno_de_la_demo_no_tiene_limite(self):
+        self.sin_antispam.stop()
+        for _ in range(15):
+            self.c.post("/demo/dueno", json={"texto": "pedidos"})
+        self.assertEqual(len([m for m in self.chat("dueno") if m["de"] == "bot"]), 15)
+        self.sin_antispam.start()
 
     def test_solo_desde_este_computador(self):
         self.assertEqual(self.c.get("/demo/", environ_base={"REMOTE_ADDR": "10.0.0.5"}).status_code, 404)

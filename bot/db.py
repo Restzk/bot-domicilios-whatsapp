@@ -163,7 +163,7 @@ def mensaje_nuevo(mensaje_id, telefono=None):
 
 
 def mensajes_recientes(telefono, segundos=60):
-    """Cuántos mensajes mandó este número en el último minuto (para frenar a quien hace spam)."""
+    """Cuántos mensajes mandó este número en los últimos "segundos" (para frenar a quien hace spam)."""
     with db() as con:
         return con.execute("SELECT COUNT(*) FROM mensajes WHERE telefono=? AND recibido >= ?",
                            (telefono, hace_utc(seconds=segundos))).fetchone()[0]

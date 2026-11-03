@@ -42,7 +42,7 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 ## Seguridad
 
 - Cada aviso de Meta se verifica con su firma HMAC (`X-Hub-Signature-256`) y cada aviso de Wompi con su checksum.
-- Mensajes reenviados por Meta no se procesan dos veces; más de 20 mensajes por minuto desde un número se ignoran.
+- Mensajes reenviados por Meta no se procesan dos veces; anti-spam: se ignoran los mensajes de un número que manda más de 8 en 10 segundos o más de 20 por minuto (también en la demostración; el dueño no tiene límite).
 - Los comandos del dueño solo se aceptan desde su número, y solo sobre pedidos de su propio negocio.
 - Límites de tamaño en todos los textos del cliente; consultas SQL siempre parametrizadas.
 - Llaves solo en variables de entorno / archivo `.env` (que no se sube al repositorio). La base de datos con datos
@@ -74,6 +74,7 @@ bot/
   panel.py             panel web del restaurante
   plantillas/          páginas HTML del panel y de la demostración
   demo.py              la demostración (solo con python demo.py)
+  antispam.py          límite de mensajes por número (ráfagas y por minuto)
   cola.py              trabajo en segundo plano
   tareas.py            respaldo diario y vencimiento de links, automáticos
   respaldos.py         la copia de seguridad de la base

@@ -40,6 +40,8 @@
   .aviso-cifrado { align-self: center; max-width: 90%; text-align: center; font-size: 12px; background: #ffeecd; color: #54656f;
     padding: 6px 10px; border-radius: 8px; margin-bottom: 6px; }
   @media (prefers-color-scheme: dark) { .aviso-cifrado { background: #182229; color: #ffd279; } }
+  .aviso-sistema { background: #fde2e1; color: #912018; margin: 4px 0; }
+  @media (prefers-color-scheme: dark) { .aviso-sistema { background: #3d1a18; color: #fda29b; } }
   .burbuja { max-width: 85%; padding: 6px 9px 4px; border-radius: 8px; box-shadow: 0 1px .5px rgba(11,20,26,.13);
     white-space: pre-wrap; word-wrap: break-word; overflow-wrap: anywhere; font-size: 14.2px; }
   .burbuja.bot { align-self: flex-start; background: var(--burbuja-bot); border-top-left-radius: 0; }
@@ -154,6 +156,13 @@
     const chat = document.getElementById("chat-" + m.chat);
     quitarEscribiendo(m.chat);
     const div = document.createElement("div");
+    if (m.de === "sistema") {  // avisos de la demo (no son mensajes del bot), centrados como los de WhatsApp
+      div.className = "aviso-cifrado aviso-sistema";
+      div.textContent = m.texto;
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+      return;
+    }
     div.className = "burbuja " + m.de;
     div.innerHTML = formatear(m.texto) +
       `<span class="meta">${escapar(m.hora)}${m.de === "yo" ? '<span class="checks">✓✓</span>' : ""}</span>`;
@@ -220,7 +229,8 @@
     form.addEventListener("submit", e => {
       e.preventDefault();
       const texto = input.value.trim();
-      if (!texto) return;
+      // Si el bot todavía está respondiendo, el texto se queda en la caja (antes se borraba y se perdía)
+      if (!texto || esperando[chat]) return;
       input.value = "";
       enviar(chat, RUTAS[chat], { texto });
       input.focus();

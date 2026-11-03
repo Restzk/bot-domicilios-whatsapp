@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 
 from flask import Blueprint, abort, jsonify, redirect, render_template, request, session, url_for
 
-from . import config, db, dueno, flujo, negocios, pagos, textos, whatsapp
+from . import antispam, config, db, dueno, flujo, negocios, pagos, textos, whatsapp
 from .calculos import plata
 
 NEGOCIO = "demo"
@@ -160,26 +160,44 @@ def mensajes():
     return jsonify(nuevos)
 
 
+AVISO_SPAM = ("🚫 El bot ignoró este mensaje: llegaron demasiados seguidos (protección anti-spam). "
+              "En WhatsApp real no responde nada; espera unos segundos y vuelve a escribir.")
+
+
+def _cliente_escribe(texto):
+    """Muestra el mensaje del cliente y le aplica la MISMA regla anti-spam que WhatsApp (bot/antispam.py).
+    Devuelve False si hay que ignorarlo. En la demo se muestra un aviso (una vez por ráfaga) para que se vea
+    por qué el bot no contestó."""
+    _guardar("cliente", "yo", texto)
+    db.mensaje_nuevo(f"demo-{next(_ids)}-{datetime.now().timestamp()}", TEL_CLIENTE)
+    if not antispam.es_spam(TEL_CLIENTE):
+        return True
+    with _candado:
+        ultimo_bot = next((m for m in reversed(_buzon) if m["chat"] == "cliente" and m["de"] != "yo"), None)
+    if not ultimo_bot or ultimo_bot["texto"] != AVISO_SPAM:
+        _guardar("cliente", "sistema", AVISO_SPAM)
+    return False
+
+
 @bp.post("/cliente")
 def cliente():
     texto = (request.get_json(silent=True) or {}).get("texto", "").strip()[:flujo.MAX_TEXTO]
-    if texto:
-        _guardar("cliente", "yo", texto)
+    if texto and _cliente_escribe(texto):
         _guardar("cliente", "bot", flujo.handle_message(NEGOCIO, TEL_CLIENTE, texto))
     return jsonify(ok=True)
 
 
 @bp.post("/ubicacion")
 def ubicacion():
-    _guardar("cliente", "yo", "📍 Ubicación enviada")
-    _guardar("cliente", "bot", flujo.recibir_ubicacion(NEGOCIO, TEL_CLIENTE, *UBICACION))
+    if _cliente_escribe("📍 Ubicación enviada"):
+        _guardar("cliente", "bot", flujo.recibir_ubicacion(NEGOCIO, TEL_CLIENTE, *UBICACION))
     return jsonify(ok=True)
 
 
 @bp.post("/comprobante")
 def comprobante():
-    _guardar("cliente", "yo", "🖼️ Foto del comprobante de pago")
-    _guardar("cliente", "bot", flujo.recibir_comprobante(NEGOCIO, TEL_CLIENTE, "demo-foto"))
+    if _cliente_escribe("🖼️ Foto del comprobante de pago"):
+        _guardar("cliente", "bot", flujo.recibir_comprobante(NEGOCIO, TEL_CLIENTE, "demo-foto"))
     return jsonify(ok=True)
 
 

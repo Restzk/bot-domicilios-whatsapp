@@ -67,14 +67,27 @@ class TestComandosDelDueno(unittest.TestCase):
 
 
 class TestSpam(unittest.TestCase):
-    def test_mas_de_20_mensajes_por_minuto_se_ignoran(self):
+    def mandar(self, cuantos, telefono):
         c = crear_app().test_client()
         with mock.patch("bot.whatsapp.enviar") as enviar:
-            for _ in range(25):
+            for _ in range(cuantos):
                 data = mensaje_de_meta("text", text={"body": "1"})
-                data["entry"][0]["changes"][0]["value"]["messages"][0]["from"] = "573005550000"
+                data["entry"][0]["changes"][0]["value"]["messages"][0]["from"] = telefono
                 c.post("/webhook", **firmado(data))
-        self.assertEqual(enviar.call_count, 20)
+        return enviar.call_count
+
+    def test_rafaga_de_mensajes_se_corta(self):
+        from bot import antispam
+        self.assertEqual(self.mandar(25, "573005550000"), antispam.MAX_EN_RAFAGA)  # el resto se ignora
+
+    def test_tambien_hay_limite_por_minuto(self):
+        from bot import antispam
+        # Sin el límite de ráfaga (como si escribiera despacio), el de 20 por minuto sigue frenando
+        with mock.patch.object(antispam, "MAX_EN_RAFAGA", 1000):
+            self.assertEqual(self.mandar(25, "573005550001"), antispam.MAX_POR_MINUTO)
+
+    def test_el_dueno_no_tiene_limite(self):
+        self.assertEqual(self.mandar(12, DUENO), 12)
 
 
 if __name__ == "__main__":

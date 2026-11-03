@@ -11,7 +11,7 @@ import os
 from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from bot import cola, config, db, dueno, flujo, negocios, pagos, panel, tareas, textos, whatsapp
+from bot import antispam, cola, config, db, dueno, flujo, negocios, pagos, panel, tareas, textos, whatsapp
 
 log = logging.getLogger("domicilios")
 
@@ -26,17 +26,14 @@ def firma_meta_valida(cuerpo, header, secreto):
     return hmac.compare_digest(esperado, header[len("sha256="):])
 
 
-MAX_MENSAJES_POR_MINUTO = 20  # más que esto desde un número es spam o un bot
-
-
 def procesar_mensaje(phone_id, negocio_id, msg):
     negocio = config.NEGOCIOS[negocio_id]
     telefono, tipo = msg["from"], msg["type"]
     if not db.mensaje_nuevo(msg["id"], telefono):
         return  # Meta reenvió un mensaje que ya respondimos
     soy_dueno = dueno.es_dueno(negocio, telefono)
-    if not soy_dueno and db.mensajes_recientes(telefono) > MAX_MENSAJES_POR_MINUTO:
-        log.warning("Demasiados mensajes de %s: se ignoran por un minuto", whatsapp.telefono_oculto(telefono))
+    if not soy_dueno and antispam.es_spam(telefono):
+        log.warning("Demasiados mensajes de %s: se ignoran por ahora", whatsapp.telefono_oculto(telefono))
         return
     if soy_dueno and tipo == "text":
         resultado = dueno.manejar(negocio_id, negocio, msg["text"]["body"])
