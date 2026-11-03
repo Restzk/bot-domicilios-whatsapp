@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pago · {{ negocio.nombre }}</title>
+<style>
+  :root { --pagina: #eef1f6; --tarjeta: #fff; --texto: #1d2330; --suave: #667085; --borde: #e3e6ea;
+          --acento: #1a6cf0; --ok: #12805c; --mal: #b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --pagina: #12151b; --tarjeta: #1b1f27; --texto: #e8eaed; --suave: #9aa3b2; --borde: #2b313c;
+            --acento: #5b9bff; --ok: #3fbf8f; --mal: #f97066; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--pagina); color: var(--texto); }
+  .aviso-demo { background: #fff4d6; color: #6b4e00; text-align: center; font-size: 13px; padding: 8px 16px; }
+  @media (prefers-color-scheme: dark) { .aviso-demo { background: #3a2f12; color: #ffd98a; } }
+  main { max-width: 440px; margin: 28px auto; padding: 0 16px; }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px; padding: 22px; box-shadow: 0 6px 20px rgba(0,0,0,.06); }
+  .comercio { display: flex; gap: 12px; align-items: center; margin-bottom: 18px; }
+  .comercio .icono { width: 44px; height: 44px; border-radius: 12px; background: var(--pagina); display: grid; place-items: center; font-size: 24px; }
+  .suave { color: var(--suave); font-size: 13px; }
+  .valor { font-size: 32px; font-weight: 700; margin: 4px 0 18px; letter-spacing: -.01em; }
+  fieldset { border: 0; padding: 0; margin: 0 0 18px; display: grid; gap: 8px; }
+  legend { font-size: 13px; color: var(--suave); margin-bottom: 8px; }
+  label.metodo { display: flex; gap: 10px; align-items: center; border: 1px solid var(--borde); border-radius: 10px; padding: 11px 12px; cursor: pointer; }
+  label.metodo:has(input:checked) { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento); }
+  button { width: 100%; font: inherit; font-weight: 600; padding: 13px; border-radius: 10px; border: 0; cursor: pointer; }
+  .pagar { background: var(--acento); color: #fff; font-size: 16px; }
+  .rechazar { background: transparent; color: var(--mal); margin-top: 8px; font-weight: 500; }
+  .resultado { text-align: center; }
+  .resultado .icono { font-size: 54px; line-height: 1; margin-bottom: 8px; }
+  .resultado h1 { font-size: 22px; margin: 0 0 6px; }
+  .ok { color: var(--ok); } .mal { color: var(--mal); }
+  .volver { display: inline-block; margin-top: 18px; color: var(--acento); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 18px; font-size: 14px; }
+  dt { color: var(--suave); } dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="aviso-demo">Página de pago de <b>demostración</b>: así es el paso por la pasarela. No se cobra dinero real.</div>
+<main>
+  <div class="tarjeta">
+  {% set estado = pedido.estado_pago %}
+  {% if estado == "APROBADO" %}
+    <div class="resultado">
+      <div class="icono">✅</div>
+      <h1 class="ok">Pago aprobado</h1>
+      <p class="suave">{{ negocio.nombre }} ya recibió la confirmación. Vuelve a WhatsApp: te llegó el mensaje de pago recibido.</p>
+      <p><b>{{ valor }}</b> · pedido #{{ pedido.id }}</p>
+      <a class="volver" href="{{ url_for('demo.inicio') }}" onclick="if (window.opener) { window.close(); return false; }">← Volver al chat</a>
+    </div>
+  {% elif estado == "RECHAZADO" %}
+    <div class="resultado">
+      <div class="icono">❌</div>
+      <h1 class="mal">Pago rechazado</h1>
+      <p class="suave">La transacción no fue aprobada. El bot ya le avisó al cliente para que intente de nuevo o elija otro método de pago.</p>
+      <a class="volver" href="{{ url_for('demo.inicio') }}" onclick="if (window.opener) { window.close(); return false; }">← Volver al chat</a>
+    </div>
+  {% elif estado == "EXPIRADO" %}
+    <div class="resultado">
+      <div class="icono">⏰</div>
+      <h1 class="mal">Este link de pago venció</h1>
+      <p class="suave">Los links duran {{ negocio.pagos.link.minutos_expira }} minutos. El cliente puede hacer el pedido de nuevo.</p>
+      <a class="volver" href="{{ url_for('demo.inicio') }}">← Volver al chat</a>
+    </div>
+  {% elif estado != "PENDIENTE" %}
+    <div class="resultado">
+      <div class="icono">ℹ️</div>
+      <h1>Este pedido ya no está esperando pago</h1>
+      <p class="suave">Estado: {{ estado }}</p>
+      <a class="volver" href="{{ url_for('demo.inicio') }}">← Volver al chat</a>
+    </div>
+  {% else %}
+    <div class="comercio">
+      <div class="icono">{{ negocio.emoji }}</div>
+      <div><b>{{ negocio.nombre }}</b><div class="suave">Pedido #{{ pedido.id }}</div></div>
+    </div>
+    <div class="suave">Total a pagar</div>
+    <div class="valor">{{ valor }}</div>
+    <dl>
+      <dt>Referencia</dt><dd>{{ pedido.referencia }}</dd>
+      {% for it in pedido["items"] | fromjson %}<dt>{{ it.cantidad }} ×</dt><dd>{{ it.nombre }}</dd>{% endfor %}
+      {% if domicilio %}<dt>Domicilio</dt><dd>{{ pedido.zona }} · {{ domicilio }}</dd>{% endif %}
+    </dl>
+    <form method="post">
+      <fieldset>
+        <legend>Método de pago</legend>
+        <label class="metodo"><input type="radio" name="metodo" value="tarjeta" checked> 💳 Tarjeta de crédito o débito</label>
+        <label class="metodo"><input type="radio" name="metodo" value="pse"> 🏦 PSE (débito a cuenta)</label>
+        <label class="metodo"><input type="radio" name="metodo" value="nequi"> 📱 Nequi</label>
+      </fieldset>
+      <button class="pagar" name="resultado" value="aprobar">Pagar {{ valor }}</button>
+      <button class="rechazar" name="resultado" value="rechazar">Simular un pago rechazado</button>
+    </form>
+  {% endif %}
+  </div>
+</main>
+</body>
+</html>

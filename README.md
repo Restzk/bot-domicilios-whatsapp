@@ -58,6 +58,7 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 app.py                 servidor Flask (puertas de entrada de Meta y Wompi, y el panel web)
 admin.py               crear restaurantes, claves del panel, número de WhatsApp, exportar/importar
 respaldo.py            copia de seguridad extra, a mano (la diaria es automática)
+demo.py                demostración en el navegador para mostrar a restaurantes
 simulador.py           conversar con el bot desde la terminal
 Procfile               comando de arranque para el hosting
 bot/
@@ -71,7 +72,8 @@ bot/
   notificaciones.py    avisos al dueño (consola + WhatsApp)
   dueno.py             comandos del dueño (los usan WhatsApp y el panel web)
   panel.py             panel web del restaurante
-  plantillas/panel/    páginas HTML del panel
+  plantillas/          páginas HTML del panel y de la demostración
+  demo.py              la demostración (solo con python demo.py)
   cola.py              trabajo en segundo plano
   tareas.py            respaldo diario y vencimiento de links, automáticos
   respaldos.py         la copia de seguridad de la base
@@ -139,6 +141,31 @@ python admin.py importar pizzeria-sol sol.json           (opcional) aplicar un J
    `PIZZERIA_SOL_WOMPI_PUBLIC`, `PIZZERIA_SOL_WOMPI_INTEGRITY`, `PIZZERIA_SOL_WOMPI_EVENTS`.
 3. En Wompi, URL de eventos: `https://TU-DOMINIO/webhook-pagos/pizzeria-sol`.
 4. El restaurante entra a `https://TU-DOMINIO/panel` y ajusta menú, precios, zonas, horario y su WhatsApp.
+
+## Demostración para vender (en el navegador, sin cuentas)
+
+> ⚠️ **Esto es solo un simulador y una demostración, no el bot en funcionamiento.**
+> No envía mensajes reales de WhatsApp, no se conecta a Meta ni a Wompi, y **no cobra dinero real**:
+> el chat se muestra en una página web y el pago es una pantalla de mentira.
+>
+> **Por qué existe:** para poder mostrarles el bot a los dueños de restaurantes mientras se tramitan las cuentas
+> de Meta (WhatsApp) y Wompi, que se necesitan para usarlo de verdad y pueden tardar días. Así el bot se puede
+> enseñar y vender desde ya, en un portátil, sin depender de esas cuentas.
+
+```
+python demo.py
+```
+
+Abre `http://127.0.0.1:5000/demo` con dos celulares con apariencia de WhatsApp: el del **cliente** (pide, manda
+su ubicación y el comprobante, y paga en una página de pago de demostración) y el del **dueño** (recibe los
+avisos y escribe comandos). El botón **Panel del restaurante** abre el panel web de verdad, sin clave.
+
+- Por dentro usa el código real del bot: la misma conversación, los mismos cálculos, los mismos pagos con firma y el
+  mismo panel. Lo único simulado es WhatsApp (los mensajes se ven en la página) y Wompi (la pantalla de pago).
+- No necesita Meta, Wompi ni internet. Usa su propia base (`demo.db`) y empieza limpia cada vez.
+- **Reiniciar demo** deja todo como nuevo antes de cada reunión.
+- Solo responde desde tu propio computador y solo existe con `python demo.py` (nunca en el servidor real).
+- Para cerrarla: `Ctrl+C` en la ventana donde la abriste.
 
 ## Probar Wompi en el simulador
 

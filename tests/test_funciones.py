@@ -132,17 +132,17 @@ class TestEntrega(unittest.TestCase):
 class TestResumen(unittest.TestCase):
     def test_resumen_de_ventas(self):
         demo = {**NEGOCIO, "nombre": "Demo Resumen", "phone_id": "PHONE_DEMO", "dueno_telefono": None}
-        with mock.patch.dict(config.NEGOCIOS, {"demo": demo}):
+        with mock.patch.dict(config.NEGOCIOS, {"resumen-prueba": demo}):
             for tel in ("r-1", "r-2"):
                 for m in HASTA_CONFIRMAR + ["si"]:
-                    flujo.handle_message("demo", tel, m, VIERNES_7PM)
+                    flujo.handle_message("resumen-prueba", tel, m, VIERNES_7PM)
             for m in ["hola", "2", "1", "0", "luis", "1", "Calle 9 #9-9", "2", "si"]:  # transferencia pendiente
-                flujo.handle_message("demo", "r-3", m, VIERNES_7PM)
-            r = dueno.manejar("demo", demo, "resumen")[0]
+                flujo.handle_message("resumen-prueba", "r-3", m, VIERNES_7PM)
+            r = dueno.manejar("resumen-prueba", demo, "resumen")[0]
             self.assertIn("Pedidos: 2   Vendido: *$62.000*", r)
             self.assertIn("2 x Pizza Margarita", r)
             self.assertIn("Pagos pendientes: 1 ($35.000)", r)
-            self.assertIn("últimos 7 días", dueno.manejar("demo", demo, "resumen semana")[0])
+            self.assertIn("últimos 7 días", dueno.manejar("resumen-prueba", demo, "resumen semana")[0])
         self.assertIn("Todavía no hay pedidos", dueno.manejar("vacio", demo, "resumen")[0])
 
 

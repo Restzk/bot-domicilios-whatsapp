@@ -375,6 +375,24 @@ def transferencia_pendiente(negocio_id, telefono):
     return ultimo_pedido(negocio_id, telefono, metodo="transferencia", estado="PENDIENTE")
 
 
+def pedido_por_referencia(negocio_id, referencia):
+    """El pedido de un link de Wompi (lo usa la página de pago de la demostración)."""
+    with db() as con:
+        return con.execute("SELECT * FROM pedidos WHERE referencia=? AND negocio_id=?",
+                           (referencia, negocio_id)).fetchone()
+
+
+def reiniciar_negocio(negocio_id, telefonos=()):
+    """Borra pedidos, conversaciones, agotados y pausa de UN negocio (solo para el de demostración)."""
+    with db() as con:
+        for tabla in ("pedidos", "sesiones", "agotados", "pausas"):
+            con.execute(f"DELETE FROM {tabla} WHERE negocio_id=?", (negocio_id,))
+        con.executemany("DELETE FROM mensajes WHERE telefono=?", [(t,) for t in telefonos])
+        # Si ya no queda ningún pedido de nadie, la numeración vuelve a empezar en #1 (solo pasa en la base de la demo)
+        if con.execute("SELECT COUNT(*) FROM pedidos").fetchone()[0] == 0:
+            con.execute("DELETE FROM sqlite_sequence WHERE name='pedidos'")
+
+
 def registrar_pago_wompi(negocio_id, referencia, estado_wompi, monto, moneda, wompi_id):
     """Cambia el estado del pedido según un aviso de Wompi (ya verificado). Devuelve None si nada cambió,
     o {"pedido": fila_antes_del_cambio, "estado": ..., "tardio": bool}.

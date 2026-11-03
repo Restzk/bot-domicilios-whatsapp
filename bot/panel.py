@@ -31,6 +31,11 @@ INTENTOS_MAX_IP = 5            # por dirección IP: frena a quien prueba claves 
 INTENTOS_MAX_NEGOCIO = 10      # por negocio: frena a quien ataca un restaurante desde muchas IP
                                # (más alto, para que un atacante no deje sin panel al dueño tan fácil)
 ACCIONES = ("pagado", "rechazar", "salio", "cancelar")
+# Cómo se le muestran al dueño los estados internos (en vez de "APROBADO · EN_CAMINO")
+NOMBRE_METODO = {"efectivo": "💵 Efectivo", "transferencia": "🏦 Transferencia", "link": "💳 Link de pago"}
+NOMBRE_ESTADO = {"CONTRA_ENTREGA": "Se cobra al entregar", "PENDIENTE": "⏳ Esperando pago", "APROBADO": "✅ Pagado",
+                 "REVISAR": "⚠️ Revisar el pago", "RECHAZADO": "❌ Pago rechazado", "EXPIRADO": "Link vencido"}
+NOMBRE_ENTREGA = {"EN_CAMINO": "🛵 En camino", "CANCELADO": "🚫 Cancelado"}
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 _HASH_FALSO = generate_password_hash(secrets.token_urlsafe(16))  # para negocios que no existen (ver entrar)
 
@@ -92,8 +97,12 @@ def requiere_entrar(vista):
     @wraps(vista)
     def envoltura(*args, **kwargs):
         negocio_id = session.get("negocio_id")
-        # Si cambiaron la clave del restaurante (p. ej. se fue un empleado), las sesiones viejas se cierran solas
-        if negocio_id not in config.NEGOCIOS or session.get("huella") != _huella(db.clave_panel(negocio_id)):
+        huella = session.get("huella")
+        # Si cambiaron la clave del restaurante (p. ej. se fue un empleado), las sesiones viejas se cierran solas.
+        # Un negocio sin clave nunca entra (huella vacía), salvo el de la demostración con DEMO=1.
+        clave_ok = huella is not None and huella == _huella(db.clave_panel(negocio_id))
+        es_demo = session.get("demo") is True and negocio_id == "demo" and os.environ.get("DEMO") == "1"
+        if negocio_id not in config.NEGOCIOS or not (clave_ok or es_demo):
             session.clear()
             return redirect(url_for("panel.entrar"))
         return vista(negocio_id, config.NEGOCIOS[negocio_id], *args, **kwargs)
@@ -146,7 +155,8 @@ def inicio(negocio_id, negocio):
     pagos.expirar_pedidos_vencidos()  # que no aparezcan como pendientes links que ya vencieron
     return render_template("panel/pedidos.html", negocio=negocio, pedidos=db.pedidos_por_atender(negocio_id, 50),
                            pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
-                           acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO)
+                           acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO,
+                           nombre_metodo=NOMBRE_METODO, nombre_estado=NOMBRE_ESTADO, nombre_entrega=NOMBRE_ENTREGA)
 
 
 @bp.post("/pedidos/<int:pedido_id>/<accion>")

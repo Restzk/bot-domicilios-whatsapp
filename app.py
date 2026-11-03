@@ -127,6 +127,9 @@ def crear_app():
         return "", codigo  # Wompi reintenta si no recibe 200
 
     panel.registrar(app)
+    if os.environ.get("DEMO") == "1":  # solo con: python demo.py (nunca en el servidor real)
+        from bot import demo
+        demo.registrar(app)
     tareas.iniciar()  # respaldo diario y vencimiento de links, en segundo plano
     return app
 
