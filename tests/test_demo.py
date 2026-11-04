@@ -8,7 +8,8 @@ from bot import config, db, demo
 
 LLAVES = {"DEMO": "1", "DEMO_WOMPI_PUBLIC": "pub_test_DEMO", "DEMO_WOMPI_INTEGRITY": "demo_integrity",
           "DEMO_WOMPI_EVENTS": "demo_events"}
-PEDIDO_CON_LINK = ["hola", "1", "1", "0", "Ana", "1", "Calle 10 #5-20", "3", "si"]  # 22.000 + 4.000
+PRODUCTO_1 = ["hola", "1", "1", "1", "0"]  # categoría Hamburguesas, producto 1, una unidad, terminar
+PEDIDO_CON_LINK = [*PRODUCTO_1, "Ana", "1", "Calle 10 #5-20", "3", "si"]  # 22.000 + 4.000
 
 
 class TestDemo(unittest.TestCase):
@@ -70,8 +71,17 @@ class TestDemo(unittest.TestCase):
         self.assertIn("Pago rechazado", self.c.post(link, data={"resultado": "rechazar"}, follow_redirects=True).get_data(as_text=True))
         self.assertIn("no fue aprobado", self.chat("cliente")[-1]["texto"])
 
+    def test_tocar_una_lista_muestra_su_titulo_y_avanza(self):
+        self.cliente("hola")
+        filas = self.chat("cliente")[-1]["filas"]
+        hamburguesas = next(f for f in filas if f["title"] == "Hamburguesas")
+        self.c.post("/demo/cliente", json={"texto": hamburguesas["id"], "visible": hamburguesas["title"]})
+        escrito, respuesta = self.chat("cliente")[-2:]
+        self.assertEqual(escrito["texto"], "Hamburguesas")
+        self.assertIn("lista:producto:1", [f["id"] for f in respuesta["filas"]])
+
     def test_dueno_despacha_y_al_cliente_le_llega(self):
-        self.cliente("hola", "1", "1", "0", "Ana", "1", "Calle 10 #5-20", "1", "exacto", "si")  # efectivo
+        self.cliente(*PRODUCTO_1, "Ana", "1", "Calle 10 #5-20", "1", "exacto", "si")  # efectivo
         self.assertTrue(any("NUEVO PEDIDO" in m["texto"] for m in self.chat("dueno")))
         pedido_id = re.search(r"NUEVO PEDIDO #(\d+)", " ".join(m["texto"] for m in self.chat("dueno"))).group(1)
         self.c.post("/demo/dueno", json={"texto": f"salio {pedido_id}"})
@@ -80,7 +90,7 @@ class TestDemo(unittest.TestCase):
         self.assertIn("ayuda", self.chat("dueno")[-1]["texto"])
 
     def test_ubicacion_y_comprobante(self):
-        self.cliente("hola", "1", "1", "0", "Ana", "1")
+        self.cliente(*PRODUCTO_1, "Ana", "1")
         self.c.post("/demo/ubicacion")
         self.assertIn("Ubicación recibida", self.chat("cliente")[-1]["texto"])
         self.cliente("Casa azul", "2", "si")  # transferencia

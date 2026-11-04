@@ -22,7 +22,7 @@ from functools import wraps
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import config, db, dueno, negocios, pagos
+from . import config, db, dueno, negocios, pagos, whatsapp
 from .calculos import plata
 
 bp = Blueprint("panel", __name__, url_prefix="/panel", template_folder="plantillas")
@@ -37,6 +37,7 @@ NOMBRE_ESTADO = {"CONTRA_ENTREGA": "Se cobra al entregar", "PENDIENTE": "⏳ Esp
                  "REVISAR": "⚠️ Revisar el pago", "RECHAZADO": "❌ Pago rechazado", "EXPIRADO": "Link vencido"}
 NOMBRE_ENTREGA = {"EN_CAMINO": "🛵 En camino", "CANCELADO": "🚫 Cancelado"}
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+MAX_CATEGORIA = whatsapp.MAX_TITULO  # para que el nombre se vea completo en la lista para tocar
 _HASH_FALSO = generate_password_hash(secrets.token_urlsafe(16))  # para negocios que no existen (ver entrar)
 
 
@@ -195,6 +196,19 @@ def _texto(valor, maximo):
     return limpio if 1 <= len(limpio) <= maximo else None
 
 
+def _leer_producto(form, sufijo):
+    """Un producto del formulario del menú, o None si algo está mal. La categoría es opcional."""
+    nombre = _texto(form.get(f"nombre_{sufijo}"), 60)
+    precio = _entero(form.get(f"precio_{sufijo}"), 0, 10_000_000)
+    categoria = " ".join((form.get(f"categoria_{sufijo}") or "").split())
+    if nombre is None or precio is None or len(categoria) > MAX_CATEGORIA:
+        return None
+    producto = {"nombre": nombre, "precio": precio}
+    if categoria:
+        producto["categoria"] = categoria
+    return producto
+
+
 @bp.route("/menu", methods=["GET", "POST"])
 @requiere_entrar
 def menu(negocio_id, negocio):
@@ -207,20 +221,18 @@ def menu(negocio_id, negocio):
                 del nuevo["menu"][num]
                 agotados[num] = False
                 continue
-            nombre = _texto(request.form.get(f"nombre_{num}"), 60)
-            precio = _entero(request.form.get(f"precio_{num}"), 0, 10_000_000)
-            if nombre is None or precio is None:
-                errores.append(f"Producto {num}: revisa el nombre y el precio.")
+            producto = _leer_producto(request.form, f"{num}")
+            if producto is None:
+                errores.append(f"Producto {num}: revisa el nombre, el precio y la categoría (máximo {MAX_CATEGORIA} letras).")
                 continue
-            nuevo["menu"][num] = {"nombre": nombre, "precio": precio}
+            nuevo["menu"][num] = producto
             agotados[num] = bool(request.form.get(f"agotado_{num}"))
-        if request.form.get("nuevo_nombre"):
-            nombre = _texto(request.form.get("nuevo_nombre"), 60)
-            precio = _entero(request.form.get("nuevo_precio"), 0, 10_000_000)
-            if nombre is None or precio is None:
-                errores.append("Producto nuevo: revisa el nombre y el precio.")
+        if request.form.get("nombre_nuevo"):
+            producto = _leer_producto(request.form, "nuevo")
+            if producto is None:
+                errores.append(f"Producto nuevo: revisa el nombre, el precio y la categoría (máximo {MAX_CATEGORIA} letras).")
             else:
-                nuevo["menu"][max(nuevo["menu"], default=0) + 1] = {"nombre": nombre, "precio": precio}
+                nuevo["menu"][max(nuevo["menu"], default=0) + 1] = producto
         if not nuevo["menu"]:
             errores.append("El menú no puede quedar vacío.")
         if errores:

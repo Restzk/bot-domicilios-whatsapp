@@ -62,6 +62,20 @@
   form.escribir .enviar { background: var(--verde); color: #fff; }
   form.escribir .adjunto { background: transparent; color: var(--suave); width: 34px; }
   form.escribir button:disabled { opacity: .5; cursor: default; }
+  .burbuja .abrir-lista { display: block; width: calc(100% + 18px); margin: 6px -9px -4px; padding: 9px; border: 0; border-top: 1px solid var(--borde);
+    background: none; color: #027eb5; font: inherit; font-weight: 600; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { .burbuja .abrir-lista { color: #53bdeb; } }
+  .celular { position: relative; }
+  .fondo-lista { position: absolute; inset: 0; display: flex; align-items: flex-end; background: rgba(11,20,26,.45); z-index: 2; }
+  .hoja-lista { width: 100%; max-height: 80%; display: flex; flex-direction: column; background: var(--tarjeta); border-radius: 14px 14px 0 0; }
+  .hoja-lista header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; font-weight: 600; border-bottom: 1px solid var(--borde); }
+  .hoja-lista header span { margin-right: auto; }
+  .hoja-lista header button { border: 0; background: none; color: var(--suave); font-size: 18px; cursor: pointer; padding: 2px 6px; }
+  .filas-lista { overflow-y: auto; }
+  .filas-lista button { display: block; width: 100%; text-align: left; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--borde);
+    background: none; color: var(--texto); font: inherit; cursor: pointer; }
+  .filas-lista button:hover, .filas-lista button:focus-visible { background: var(--pagina); }
+  .filas-lista small { display: block; color: var(--suave); font-size: 12.5px; margin-top: 1px; }
   @media (max-width: 820px) { .celular { height: 620px; } }
 </style>
 </head>
@@ -78,7 +92,8 @@
 </div>
 
 <div class="guia">
-  <b>Cómo probarlo:</b> en el celular del cliente escribe <b>hola</b> y sigue los pasos. Cuando pagues con link,
+  <b>Cómo probarlo:</b> en el celular del cliente escribe <b>hola</b>, toca <b>Ver menú</b> y elige; también puede
+  responder escribiendo. Cuando pagues con link,
   toca el enlace para abrir el pago. Los avisos le llegan al <b>celular del dueño</b>, donde también puede
   escribir comandos como <b>pedidos</b>, <b>salio 1</b> o <b>resumen</b>, o usar el <b>panel del restaurante</b>.
 </div>
@@ -166,8 +181,60 @@
     div.className = "burbuja " + m.de;
     div.innerHTML = formatear(m.texto) +
       `<span class="meta">${escapar(m.hora)}${m.de === "yo" ? '<span class="checks">✓✓</span>' : ""}</span>`;
+    if (m.filas) {
+      const abrir = document.createElement("button");
+      abrir.type = "button";
+      abrir.className = "abrir-lista";
+      abrir.textContent = "☰ Ver menú";
+      abrir.addEventListener("click", () => abrirLista(m.chat, m.filas));
+      div.appendChild(abrir);
+    }
     chat.appendChild(div);
     chat.scrollTop = chat.scrollHeight;
+  }
+
+  // La lista para tocar, como la muestra WhatsApp: sube desde abajo y al elegir se cierra y responde
+  function abrirLista(chat, filas) {
+    const celular = document.getElementById("chat-" + chat).closest(".celular");
+    const fondo = document.createElement("div");
+    fondo.className = "fondo-lista";
+    const hoja = document.createElement("div");
+    hoja.className = "hoja-lista";
+    hoja.setAttribute("role", "dialog");
+    hoja.setAttribute("aria-label", "Ver menú");
+    const cabecera = document.createElement("header");
+    const titulo = document.createElement("span");
+    titulo.textContent = "Ver menú";
+    const cerrar = document.createElement("button");
+    cerrar.type = "button";
+    cerrar.textContent = "✕";
+    cerrar.setAttribute("aria-label", "Cerrar");
+    cabecera.append(titulo, cerrar);
+    const lista = document.createElement("div");
+    lista.className = "filas-lista";
+    const salir = () => fondo.remove();
+    for (const f of filas) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = f.title;
+      if (f.description) {
+        const detalle = document.createElement("small");
+        detalle.textContent = f.description;
+        b.appendChild(detalle);
+      }
+      b.addEventListener("click", () => {
+        salir();
+        enviar(chat, RUTAS[chat], { texto: f.id, visible: f.title });
+      });
+      lista.appendChild(b);
+    }
+    cerrar.addEventListener("click", salir);
+    fondo.addEventListener("click", e => { if (e.target === fondo) salir(); });
+    fondo.addEventListener("keydown", e => { if (e.key === "Escape") salir(); });
+    hoja.append(cabecera, lista);
+    fondo.appendChild(hoja);
+    celular.appendChild(fondo);
+    (lista.querySelector("button") || cerrar).focus();
   }
 
   function mostrarEscribiendo(chat) {

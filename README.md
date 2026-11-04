@@ -8,6 +8,9 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 ## Qué hace
 
 - 🛒 Conversación guiada: menú → cantidades → nombre → zona → dirección → pago → confirmación.
+- 👆 **Menú para tocar**: el cliente abre una lista de WhatsApp y elige sin escribir números. Con más de 10 productos
+  y al menos 2 categorías, elige primero la categoría; si una lista no cabe, aparece "Ver más". Si la lista no se
+  puede enviar, llega el mismo menú como texto numerado, y escribir el número siempre funciona.
 - 📝 Notas para la cocina ("sin cebolla") antes de confirmar.
 - 📍 Acepta la ubicación que manda el cliente con el clip de WhatsApp; el dueño la recibe como link de Google Maps.
 - 🚫 Productos agotados: el dueño los quita y los vuelve a poner desde WhatsApp, sin tocar código.

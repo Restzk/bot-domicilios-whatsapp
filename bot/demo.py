@@ -51,13 +51,26 @@ def negocio_demo():
         "politica_datos": None,
         "prefijo_env": "DEMO",
         "menu": {
-            1: {"nombre": "Hamburguesa clásica", "precio": 22000},
-            2: {"nombre": "Hamburguesa doble queso", "precio": 28000},
-            3: {"nombre": "Pizza hawaiana personal", "precio": 24000},
-            4: {"nombre": "Pizza pepperoni personal", "precio": 26000},
-            5: {"nombre": "Papas a la francesa", "precio": 8000},
-            6: {"nombre": "Gaseosa 400 ml", "precio": 4500},
-            7: {"nombre": "Limonada de coco", "precio": 9000},
+            1: {"nombre": "Hamburguesa clásica", "precio": 22000, "categoria": "Hamburguesas"},
+            2: {"nombre": "Hamburguesa doble queso", "precio": 28000, "categoria": "Hamburguesas"},
+            3: {"nombre": "Hamburguesa con tocineta", "precio": 27000, "categoria": "Hamburguesas"},
+            4: {"nombre": "Hamburguesa de pollo", "precio": 24000, "categoria": "Hamburguesas"},
+            5: {"nombre": "Hamburguesa vegetariana", "precio": 23000, "categoria": "Hamburguesas"},
+            6: {"nombre": "Pizza hawaiana personal", "precio": 24000, "categoria": "Pizzas"},
+            7: {"nombre": "Pizza pepperoni personal", "precio": 26000, "categoria": "Pizzas"},
+            8: {"nombre": "Pizza mexicana personal", "precio": 27000, "categoria": "Pizzas"},
+            9: {"nombre": "Pizza vegetariana personal", "precio": 25000, "categoria": "Pizzas"},
+            10: {"nombre": "Pizza familiar de la casa", "precio": 52000, "categoria": "Pizzas"},
+            11: {"nombre": "Papas a la francesa", "precio": 8000, "categoria": "Acompañamientos"},
+            12: {"nombre": "Aros de cebolla", "precio": 9000, "categoria": "Acompañamientos"},
+            13: {"nombre": "Alitas BBQ x 6", "precio": 18000, "categoria": "Acompañamientos"},
+            14: {"nombre": "Palitos de queso x 5", "precio": 12000, "categoria": "Acompañamientos"},
+            15: {"nombre": "Gaseosa 400 ml", "precio": 4500, "categoria": "Bebidas"},
+            16: {"nombre": "Limonada de coco", "precio": 9000, "categoria": "Bebidas"},
+            17: {"nombre": "Jugo natural en agua", "precio": 7000, "categoria": "Bebidas"},
+            18: {"nombre": "Agua sin gas", "precio": 3500, "categoria": "Bebidas"},
+            19: {"nombre": "Brownie con helado", "precio": 12000, "categoria": "Postres"},
+            20: {"nombre": "Copa de helado", "precio": 9000, "categoria": "Postres"},
         },
         "horario": {d: ("00:00", "00:00") for d in range(7)},  # cierre <= apertura = abierto todo el día
         "zonas": {
@@ -75,8 +88,11 @@ def negocio_demo():
 
 # ---------------------------------------------------------------- buzón (reemplaza a WhatsApp)
 def _guardar(chat, de, texto):
+    # Igual que en WhatsApp real: si trae lista para tocar se ve el cuerpo con su botón; si no, el texto numerado
+    filas = texto.filas if isinstance(texto, whatsapp.ConLista) else None
+    texto = texto.cuerpo if filas else str(texto)
     with _candado:
-        _buzon.append({"id": next(_ids), "chat": chat, "de": de, "texto": _links_de_pago(texto),
+        _buzon.append({"id": next(_ids), "chat": chat, "de": de, "texto": _links_de_pago(texto), "filas": filas,
                        "hora": datetime.now().strftime("%H:%M")})
         del _buzon[:-MAX_MENSAJES]
 
@@ -181,8 +197,11 @@ def _cliente_escribe(texto):
 
 @bp.post("/cliente")
 def cliente():
-    texto = (request.get_json(silent=True) or {}).get("texto", "").strip()[:flujo.MAX_TEXTO]
-    if texto and _cliente_escribe(texto):
+    datos = request.get_json(silent=True) or {}
+    texto = datos.get("texto", "").strip()[:flujo.MAX_TEXTO]
+    # Al tocar una opción de una lista, en el chat se ve su título y al bot le llega su id, como en WhatsApp
+    visible = datos.get("visible", "").strip()[:flujo.MAX_TEXTO] or texto
+    if texto and _cliente_escribe(visible):
         _guardar("cliente", "bot", flujo.handle_message(NEGOCIO, TEL_CLIENTE, texto))
     return jsonify(ok=True)
 

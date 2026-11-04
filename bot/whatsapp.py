@@ -8,6 +8,44 @@ from . import config
 log = logging.getLogger("domicilios")
 GRAPH_VERSION = os.environ.get("GRAPH_VERSION", "v23.0")  # Meta retira versiones viejas: revísala cada año
 
+# Límites de WhatsApp para las listas para tocar: si se pasan, Meta rechaza el mensaje
+MAX_FILAS = 10
+MAX_TITULO = 24
+MAX_DESCRIPCION = 72
+MAX_CUERPO = 1024
+BOTON_LISTA = "Ver menú"
+
+
+def _recortar(texto, maximo):
+    return texto if len(texto) <= maximo else texto[:maximo - 1] + "…"
+
+
+def fila(fila_id, titulo, descripcion=""):
+    """Una opción de una lista para tocar. El id es lo que nos devuelve Meta cuando el cliente la toca."""
+    datos = {"id": fila_id, "title": _recortar(titulo, MAX_TITULO)}
+    if descripcion:
+        datos["description"] = _recortar(descripcion, MAX_DESCRIPCION)
+    return datos
+
+
+class ConLista(str):
+    """Un mensaje que se puede mostrar como lista para tocar. Sigue siendo texto normal con todas las opciones
+    numeradas: es lo que se manda si la lista no se puede enviar y lo que usa el simulador.
+    "cuerpo" es lo que se ve encima del botón de la lista. "aviso" + mensaje conserva la lista."""
+
+    def __new__(cls, texto, cuerpo, filas):
+        mensaje = super().__new__(cls, texto)
+        mensaje.cuerpo = cuerpo
+        mensaje.filas = filas
+        return mensaje
+
+    def __radd__(self, antes):
+        return ConLista(antes + str(self), antes + self.cuerpo, self.filas)
+
+    def con_texto(self, texto, cuerpo):
+        """La misma lista, pero con otro mensaje (p. ej. "Agregado, ¿algo más?")."""
+        return ConLista(texto, cuerpo, self.filas)
+
 
 def negocio_por_phone_id(phone_id):
     """Cada negocio tiene su propio número de WhatsApp. Meta nos dice cuál recibió el mensaje."""
@@ -68,8 +106,21 @@ def _mandar(phone_id, to, contenido):
 
 
 def enviar(phone_id, to, texto):
-    """Manda un mensaje de texto desde el número del negocio (phone_id) a una persona (to)."""
-    return _mandar(phone_id, to, {"type": "text", "text": {"body": texto}})
+    """Manda un mensaje desde el número del negocio (phone_id) a una persona (to).
+    Si trae lista para tocar la manda así; si Meta no la acepta, manda el texto con las opciones numeradas."""
+    if isinstance(texto, ConLista) and _enviar_lista(phone_id, to, texto):
+        return True
+    return _mandar(phone_id, to, {"type": "text", "text": {"body": str(texto)}})
+
+
+def _enviar_lista(phone_id, to, mensaje):
+    if not mensaje.filas or len(mensaje.cuerpo) > MAX_CUERPO:
+        return False
+    return _mandar(phone_id, to, {"type": "interactive", "interactive": {
+        "type": "list",
+        "body": {"text": mensaje.cuerpo},
+        "action": {"button": BOTON_LISTA, "sections": [{"title": "Menú", "rows": mensaje.filas}]},
+    }})
 
 
 def enviar_plantilla(phone_id, to, nombre, idioma, parametros):

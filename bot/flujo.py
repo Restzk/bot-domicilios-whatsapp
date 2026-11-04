@@ -20,6 +20,9 @@ MAX_POR_PRODUCTO = 20
 MAX_CAMBIO = 200_000  # "pago con" más de esto por encima del total es casi seguro un error al escribir
 RESPUESTA_SI = re.compile(r"s|s[ií]+p?|ok|okey|dale|listo|confirmo|claro")
 RESPUESTA_NO = re.compile(r"no+|n|cancelar")
+# Lo que devuelve WhatsApp cuando el cliente toca una opción de una lista (ver textos.menu_cliente)
+OPCION_DE_LISTA = re.compile(r"lista:(producto|productos|categoria|categorias|terminar)(?::([0-9]{1,4}))?(?::([0-9]{1,4}))?")
+VOLVER = ("volver", "atras", "atrás", "categorias", "categorías")
 
 
 def nueva_sesion():
@@ -48,8 +51,52 @@ def handle_message(negocio_id, telefono, texto, ahora=None):
                        lambda s: _procesar(negocio_id, negocio, telefono, texto, ahora, s))
 
 
-def _menu(negocio_id, negocio):
-    return textos.texto_menu(negocio, db.agotados(negocio_id))
+def _menu(negocio_id, negocio, s=None, pagina=1):
+    s = s or {}
+    return textos.menu_cliente(negocio, db.agotados(negocio_id), s.get("categoria"), bool(s.get("carrito")), pagina)
+
+
+def _elegir_producto(negocio_id, negocio, n, s):
+    if n not in negocio["menu"]:
+        return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio, s), s
+    if n in db.agotados(negocio_id):
+        return (f"😔 *{negocio['menu'][n]['nombre']}* está agotado por hoy. "
+                "Escribe otro número, o *0* para terminar."), s
+    s["producto"] = n
+    s["estado"] = "CANTIDAD"
+    return f"¿Cuántas unidades de *{negocio['menu'][n]['nombre']}* quieres?", s
+
+
+def _terminar_de_elegir(negocio_id, negocio, s):
+    if not s["carrito"]:
+        return "Tu pedido está vacío. Elige al menos un producto.\n\n" + _menu(negocio_id, negocio, s), s
+    s.pop("categoria", None)
+    if "nombre" in s:  # volvió desde ZONA a agregar productos: ya tenemos su nombre
+        s["estado"] = "ZONA"
+        return textos.texto_zonas(negocio), s
+    s["estado"] = "NOMBRE"
+    return "Perfecto. ¿A nombre de quién es el pedido?", s
+
+
+def _opcion_de_lista(negocio_id, negocio, elegida, estado, s):
+    """El cliente tocó una opción de una lista. Puede ser una lista vieja del chat: por eso solo sirve mientras
+    está eligiendo productos (si no, "Pizza" podría quedar guardado como su nombre o su dirección)."""
+    if estado not in ("MENU", "CANTIDAD"):
+        return "Esa lista ya pasó 🙂 Responde a la última pregunta, o escribe *hola* para empezar de nuevo.", s
+    s["estado"] = "MENU"
+    accion, a, b = elegida.groups()
+    if accion == "producto" and a:
+        return _elegir_producto(negocio_id, negocio, int(a), s)
+    if accion == "terminar":
+        return _terminar_de_elegir(negocio_id, negocio, s)
+    if accion == "categoria" and a:
+        grupos = list(textos.categorias(negocio))
+        if 1 <= int(a) <= len(grupos):
+            s["categoria"] = grupos[int(a) - 1]
+        return _menu(negocio_id, negocio, s, int(b or 1)), s
+    if accion == "categorias":
+        s.pop("categoria", None)
+    return _menu(negocio_id, negocio, s, int(a or 1)), s
 
 
 def _crear_pedido(negocio_id, negocio, telefono, s):
@@ -105,12 +152,14 @@ def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
     if s["estado"] in ("FIN", "BORRAR_DATOS"):
         return None
     s["carrito"] = {num: cant for num, cant in s["carrito"].items() if num in negocio["menu"]}
+    if s.get("categoria") not in textos.categorias(negocio) or not textos.usa_categorias(negocio):
+        s.pop("categoria", None)
     if not s["carrito"] and s["estado"] not in ("MENU", "CANTIDAD"):
         s["estado"] = "MENU"
-        return "El menú cambió y tu pedido quedó vacío 😅 Elige de nuevo.\n\n" + _menu(negocio_id, negocio)
+        return "El menú cambió y tu pedido quedó vacío 😅 Elige de nuevo.\n\n" + _menu(negocio_id, negocio, s)
     if s["estado"] == "CANTIDAD" and s["producto"] not in negocio["menu"]:
         s["estado"] = "MENU"
-        return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio)
+        return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio, s)
     if "zona" in s and s["zona"] not in negocio["zonas"]:
         del s["zona"]
         if s["estado"] in ("DIRECCION", "PAGO", "EFECTIVO", "CONFIRMAR"):
@@ -168,36 +217,46 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         return cambio, s
     estado = s["estado"]
 
+    elegida = OPCION_DE_LISTA.fullmatch(t)
+    if elegida:
+        return _opcion_de_lista(negocio_id, negocio, elegida, estado, s)
+
     if estado == "MENU":
         if n == 0:  # terminar de elegir productos
-            if not s["carrito"]:
-                return "Tu pedido está vacío. Elige al menos un producto.\n\n" + _menu(negocio_id, negocio), s
-            if "nombre" in s:  # volvió desde ZONA a agregar productos: ya tenemos su nombre
-                s["estado"] = "ZONA"
-                return textos.texto_zonas(negocio), s
-            s["estado"] = "NOMBRE"
-            return "Perfecto. ¿A nombre de quién es el pedido?", s
+            return _terminar_de_elegir(negocio_id, negocio, s)
+        if textos.usa_categorias(negocio):
+            if t in VOLVER:
+                s.pop("categoria", None)
+                return _menu(negocio_id, negocio, s), s
+            if "categoria" not in s:  # está viendo las categorías: el número es el de la categoría
+                grupos = list(textos.categorias(negocio))
+                if n is not None and 1 <= n <= len(grupos):
+                    s["categoria"] = grupos[n - 1]
+                    return _menu(negocio_id, negocio, s), s
+                return ("No entendí 😅. Escribe el número de una categoría, o *0* para terminar.\n\n"
+                        + _menu(negocio_id, negocio, s)), s
         if n in negocio["menu"]:
-            if n in db.agotados(negocio_id):
-                return (f"😔 *{negocio['menu'][n]['nombre']}* está agotado por hoy. "
-                        "Escribe otro número, o *0* para terminar."), s
-            s["producto"] = n
-            s["estado"] = "CANTIDAD"
-            return f"¿Cuántas unidades de *{negocio['menu'][n]['nombre']}* quieres?", s
+            return _elegir_producto(negocio_id, negocio, n, s)
         return ("No entendí 😅. Escribe el número de un producto, o *0* para terminar.\n\n"
-                + _menu(negocio_id, negocio)), s
+                + _menu(negocio_id, negocio, s)), s
 
     if estado == "CANTIDAD":
         num = s["producto"]
         ya_lleva = s["carrito"].get(num, 0)
         if ya_lleva >= MAX_POR_PRODUCTO:
             s["estado"] = "MENU"
-            return (f"Ya tienes {MAX_POR_PRODUCTO} de ese producto, que es el máximo por pedido. "
-                    "Escribe otro número, o *0* para terminar."), s
+            texto = (f"Ya tienes {MAX_POR_PRODUCTO} de ese producto, que es el máximo por pedido. "
+                     "Escribe otro número, o *0* para terminar.")
+            return _menu(negocio_id, negocio, s).con_texto(texto, texto), s
         if n is not None and 1 <= n and ya_lleva + n <= MAX_POR_PRODUCTO:
             s["carrito"][num] = ya_lleva + n
             s["estado"] = "MENU"
-            return "✅ Agregado. ¿Algo más? Escribe otro número, o *0* para terminar el pedido.", s
+            if textos.usa_categorias(negocio):  # vuelve a las categorías para que siga eligiendo
+                s.pop("categoria", None)
+                return "✅ Agregado. ¿Algo más? Elige otra categoría, o *0* para terminar.\n\n" + _menu(negocio_id, negocio, s), s
+            return _menu(negocio_id, negocio, s).con_texto(
+                "✅ Agregado. ¿Algo más? Escribe otro número, o *0* para terminar el pedido.",
+                "✅ Agregado. ¿Algo más? Toca *Ver menú* para agregar otro producto o terminar tu pedido."), s
         return f"Dime una cantidad válida (máximo {MAX_POR_PRODUCTO - ya_lleva}).", s
 
     if estado == "NOMBRE":
@@ -213,8 +272,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     if estado == "ZONA":
         if t in ("agregar", "mas", "más"):  # volver a sumar productos
             s["estado"] = "MENU"
-            return ("Claro, sigue agregando. Escribe el número de un producto, o *0* para terminar.\n\n"
-                    + _menu(negocio_id, negocio)), s
+            return ("Claro, sigue agregando. Elige otro producto, o escribe *0* para terminar.\n\n"
+                    + _menu(negocio_id, negocio, s)), s
         if n in negocio["zonas"]:
             zona = negocio["zonas"][n]
             sub = subtotal(negocio, s)
@@ -275,7 +334,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                 if not s["carrito"] or subtotal(negocio, s) < zona["minimo"]:
                     s["estado"] = "MENU"
                     return (aviso + f"Agrega otro producto (pedido mínimo para {zona['nombre']}: "
-                            f"{plata(zona['minimo'])}) y luego escribe *0*.\n\n" + _menu(negocio_id, negocio)), s
+                            f"{plata(zona['minimo'])}) y luego escribe *0*.\n\n" + _menu(negocio_id, negocio, s)), s
                 return aviso + textos.texto_resumen(negocio, s), s
             s["pedido_id"], s["referencia"], nuevo = _crear_pedido(negocio_id, negocio, telefono, s)
             s["estado"] = "FIN"

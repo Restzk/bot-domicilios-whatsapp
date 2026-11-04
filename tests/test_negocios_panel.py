@@ -173,11 +173,25 @@ class TestPanel(unittest.TestCase):
         negocio_de_prueba("pn-menu")
         _, csrf = self.entrar("pn-menu")
         r = self.c.post("/panel/menu", data={"csrf": csrf, "nombre_1": "Bandeja paisa", "precio_1": "32.000",
-                                             "agotado_1": "on", "nuevo_nombre": "Limonada", "nuevo_precio": "6000"})
+                                             "agotado_1": "on", "nombre_nuevo": "Limonada", "precio_nuevo": "6000"})
         self.assertEqual(r.status_code, 302)
         menu = config.NEGOCIOS["pn-menu"]["menu"]
         self.assertEqual(menu, {1: {"nombre": "Bandeja paisa", "precio": 32000}, 2: {"nombre": "Limonada", "precio": 6000}})
         self.assertEqual(db.agotados("pn-menu"), {1})
+
+    def test_categorias_del_menu(self):
+        negocio_de_prueba("pn-categorias")
+        _, csrf = self.entrar("pn-categorias")
+        self.c.post("/panel/menu", data={"csrf": csrf, "nombre_1": "Arepa", "precio_1": "3000", "categoria_1": "Para picar",
+                                         "nombre_nuevo": "Jugo", "precio_nuevo": "5000", "categoria_nuevo": "Bebidas"})
+        menu = config.NEGOCIOS["pn-categorias"]["menu"]
+        self.assertEqual((menu[1]["categoria"], menu[2]["categoria"]), ("Para picar", "Bebidas"))
+        pagina = self.c.get("/panel/menu").get_data(as_text=True)
+        self.assertIn('value="Para picar"', pagina)
+        self.assertIn('<option value="Bebidas">', pagina)  # sugiere las que ya existen, para no escribirlas distinto
+        self.c.post("/panel/menu", data={"csrf": csrf, "nombre_1": "Arepa", "precio_1": "3000", "categoria_1": "x" * 25,
+                                         "nombre_2": "Jugo", "precio_2": "5000"})
+        self.assertEqual(config.NEGOCIOS["pn-categorias"]["menu"][1]["categoria"], "Para picar")  # no se guardó
 
     def test_precio_invalido_no_guarda_nada(self):
         negocio_de_prueba("pn-error")

@@ -1,17 +1,118 @@
 """TEXTOS: todo lo que el bot le escribe al cliente. Si quieres cambiar el tono, cámbialo aquí."""
 from . import config, pagos
 from .calculos import plata, total
+from .whatsapp import MAX_FILAS, MAX_TITULO, ConLista, fila
+
+MAX_SIN_CATEGORIAS = 10  # hasta esta cantidad de productos se muestran todos juntos, sin pasar por categorías
+SIN_CATEGORIA = "Otros"
+
+
+def categorias(negocio):
+    """Los números de los productos agrupados: {categoría: [números]}. Los que no tienen categoría van de últimos."""
+    grupos = {}
+    for num, item in negocio["menu"].items():
+        grupos.setdefault(item.get("categoria") or SIN_CATEGORIA, []).append(num)
+    if SIN_CATEGORIA in grupos:
+        grupos[SIN_CATEGORIA] = grupos.pop(SIN_CATEGORIA)
+    return grupos
+
+
+def usa_categorias(negocio):
+    return len(negocio["menu"]) > MAX_SIN_CATEGORIAS and len(categorias(negocio)) > 1
+
+
+def _encabezado(negocio):
+    return f"{negocio.get('emoji', '🍽️')} *{negocio['nombre']}*"
+
+
+def _linea_producto(num, item, agotados):
+    if num in agotados:
+        return f"{num}. ~{item['nombre']}~ - AGOTADO"
+    return f"{num}. {item['nombre']} - {plata(item['precio'])}"
 
 
 def texto_menu(negocio, agotados=()):
-    lineas = [f"{negocio.get('emoji', '🍽️')} *{negocio['nombre']}*", "Nuestro menú:", ""]
-    for num, item in negocio["menu"].items():
-        if num in agotados:
-            lineas.append(f"{num}. ~{item['nombre']}~ - AGOTADO")
-        else:
-            lineas.append(f"{num}. {item['nombre']} - {plata(item['precio'])}")
-    lineas += ["", "Escribe el *número* del producto que quieres."]
+    """El menú completo, con títulos si los productos tienen categoría."""
+    lineas = [_encabezado(negocio), "Nuestro menú:", ""]
+    con_titulos = any(item.get("categoria") for item in negocio["menu"].values())
+    for categoria, numeros in categorias(negocio).items():
+        if con_titulos:
+            lineas.append(f"*{categoria}*")
+        lineas += [_linea_producto(num, negocio["menu"][num], agotados) for num in numeros]
+        if con_titulos:
+            lineas.append("")
+    if not con_titulos:
+        lineas.append("")
+    lineas.append("Escribe el *número* del producto que quieres.")
     return "\n".join(lineas)
+
+
+def _disponibles(numeros, agotados):
+    return [num for num in numeros if num not in agotados]
+
+
+def _texto_categorias(negocio, agotados):
+    lineas = [_encabezado(negocio), "¿Qué se te antoja?", ""]
+    for i, (nombre, numeros) in enumerate(categorias(negocio).items(), start=1):
+        lineas.append(f"{i}. {nombre}" if _disponibles(numeros, agotados) else f"{i}. ~{nombre}~ - AGOTADO")
+    lineas += ["", "Escribe el *número* de la categoría."]
+    return "\n".join(lineas)
+
+
+def _texto_categoria(negocio, categoria, agotados):
+    lineas = [f"*{categoria}*", ""]
+    lineas += [_linea_producto(num, negocio["menu"][num], agotados) for num in categorias(negocio)[categoria]]
+    lineas += ["", "Escribe el *número* del producto, *volver* para ver las categorías, o *0* para terminar."]
+    return "\n".join(lineas)
+
+
+def _filas_productos(negocio, numeros, agotados):
+    filas = []
+    for num in _disponibles(numeros, agotados):
+        item = negocio["menu"][num]
+        # Si el nombre no cabe en el título, se ve completo en la descripción
+        detalle = plata(item["precio"]) if len(item["nombre"]) <= MAX_TITULO else f"{plata(item['precio'])} · {item['nombre']}"
+        filas.append(fila(f"lista:producto:{num}", item["nombre"], detalle))
+    return filas
+
+
+def _paginar(filas, fijas, pagina, prefijo):
+    """WhatsApp acepta pocas opciones por lista: si no caben, se agrega "Ver más". Las fijas salen siempre."""
+    if len(filas) + len(fijas) <= MAX_FILAS:
+        return filas + fijas
+    por_pagina = MAX_FILAS - len(fijas) - 1
+    paginas = -(-len(filas) // por_pagina)
+    pagina = (pagina - 1) % paginas + 1
+    inicio = (pagina - 1) * por_pagina
+    mas = fila(f"{prefijo}:{pagina % paginas + 1}", "➡️ Ver más", f"Página {pagina} de {paginas}")
+    return filas[inicio:inicio + por_pagina] + [mas] + fijas
+
+
+def menu_cliente(negocio, agotados=(), categoria=None, con_terminar=False, pagina=1):
+    """Lo que ve el cliente al pedir: las categorías, los productos de una categoría o, si el menú es corto o
+    no tiene categorías, todos los productos."""
+    terminar = [fila("lista:terminar", "✅ Terminar pedido")] if con_terminar else []
+    if not usa_categorias(negocio):
+        filas = _filas_productos(negocio, negocio["menu"], agotados)
+        return ConLista(texto_menu(negocio, agotados),
+                        f"{_encabezado(negocio)}\nToca *Ver menú* y elige lo que quieres.",
+                        _paginar(filas, terminar, pagina, "lista:productos"))
+    grupos = categorias(negocio)
+    if categoria not in grupos:
+        filas = []
+        for i, (nombre, numeros) in enumerate(grupos.items(), start=1):
+            cuantos = len(_disponibles(numeros, agotados))
+            if cuantos:
+                filas.append(fila(f"lista:categoria:{i}", nombre, f"{cuantos} producto{'s' if cuantos > 1 else ''}"))
+        return ConLista(_texto_categorias(negocio, agotados),
+                        f"{_encabezado(negocio)}\nToca *Ver menú* y elige una categoría.",
+                        _paginar(filas, terminar, pagina, "lista:categorias"))
+    indice = list(grupos).index(categoria) + 1
+    filas = _filas_productos(negocio, grupos[categoria], agotados)
+    fijas = [fila("lista:categorias:1", "⬅️ Ver categorías")] + terminar
+    return ConLista(_texto_categoria(negocio, categoria, agotados),
+                    f"*{categoria}*\nToca *Ver menú* y elige lo que quieres.",
+                    _paginar(filas, fijas, pagina, f"lista:categoria:{indice}"))
 
 
 def texto_aviso_privacidad(negocio):
