@@ -42,6 +42,14 @@ class TestComandosDelDueno(unittest.TestCase):
         self.assertEqual(db.estado_pedido(pid), "RECHAZADO")
         self.assertIn("No encuentro", dict(self.enviados("pagado 999999"))[DUENO])
 
+    def test_al_rechazar_o_cancelar_el_cliente_sabe_como_hablar_con_una_persona(self):
+        for comando, tel in (("rechazar", "d-asesor-1"), ("cancelar", "d-asesor-2")):
+            conversar(tel, ["hola", "3", "2", "0", "ana", "1", "Calle 10 #5-20", "2", "si"])
+            aviso = dict(self.enviados(f"{comando} {ultimo_pedido(tel)['id']}"))[tel]
+            self.assertIn("*asesor*", aviso)
+            self.assertNotIn("responde aquí", aviso)  # lo leería el bot, no una persona
+            self.assertIn("Ya le avisamos", conversar(tel, ["asesor"]))
+
     def test_pausa_y_reanudar(self):
         self.enviados("pausa")
         self.assertIn("no estamos recibiendo pedidos", conversar("d-pausa", ["hola"]))

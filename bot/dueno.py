@@ -113,7 +113,7 @@ def _decidir_pago(negocio_id, negocio, pedido, aprobado):
                 [(pedido["telefono"], "✅ ¡Confirmamos tu pago! Tu pedido ya está en preparación.")])
     return (f"❌ Pedido #{pedido_id} rechazado. Ya le avisé al cliente.",
             [(pedido["telefono"], "😕 No pudimos confirmar tu pago, así que el pedido no saldrá. "
-                                  "Si crees que es un error, responde aquí. Escribe *hola* para hacer otro pedido.")])
+                                  "Si crees que es un error, escribe *asesor*. Escribe *hola* para hacer otro pedido.")])
 
 
 def _salio(negocio_id, pedido):
@@ -141,7 +141,7 @@ def _cancelar(negocio_id, pedido):
         respuesta += (f"\n⚠️ Este pedido ya estaba PAGADO ({plata(pedido['total'])}). "
                       "Devuélvele el dinero al cliente (desde tu panel de Wompi si pagó por link).")
         al_cliente += " Te devolveremos el dinero que pagaste."
-    al_cliente += " Si tienes dudas, responde aquí. Escribe *hola* para hacer otro pedido."
+    al_cliente += " Si tienes dudas, escribe *asesor*. Escribe *hola* para hacer otro pedido."
     return respuesta, [(pedido["telefono"], al_cliente)]
 
 
