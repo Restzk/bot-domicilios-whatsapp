@@ -23,6 +23,12 @@ RESPUESTA_NO = re.compile(r"no+|n|cancelar")
 # Lo que devuelve WhatsApp cuando el cliente toca una opción de una lista (ver textos.menu_cliente)
 OPCION_DE_LISTA = re.compile(r"lista:(producto|productos|categoria|categorias|terminar)(?::([0-9]{1,4}))?(?::([0-9]{1,4}))?")
 VOLVER = ("volver", "atras", "atrás", "categorias", "categorías")
+# Pedir una persona. Donde el cliente escribe texto libre, solo cuenta el mensaje exacto: "hablar con el portero"
+# es una nota para el domiciliario y "Queja" podría ser parte de una dirección
+PERSONA_EN_FRASE = re.compile(r"\b(asesora?|ayuda|reclamo|queja|humano|agente|hablar con)\b")
+PERSONA_EXACTA = re.compile(r"(un |una )?(asesora?|ayuda|reclamo|queja|humano|agente|persona)"
+                            r"|hablar con (alguien|una persona|un asesor|una asesora)")
+TEXTO_LIBRE = ("NOMBRE", "DIRECCION", "CONFIRMAR")
 
 
 def nueva_sesion():
@@ -178,6 +184,21 @@ def _borrar_datos(negocio_id, negocio, telefono):
             "¡Gracias!")
 
 
+def _pide_persona(t, s):
+    if s is not None and s["estado"] in TEXTO_LIBRE:
+        return PERSONA_EXACTA.fullmatch(t) is not None
+    return PERSONA_EXACTA.fullmatch(t) is not None or PERSONA_EN_FRASE.search(t) is not None
+
+
+def _pedir_persona(negocio_id, negocio, telefono, ahora, s):
+    """El restaurante se entera por el panel y por WhatsApp; la conversación del cliente queda donde iba."""
+    datos = s or {}
+    if db.pedir_persona(negocio_id, telefono, datos.get("nombre"), datos.get("pedido_id")):
+        notificaciones.persona_pedida(negocio, telefono, datos.get("nombre"), datos.get("pedido_id"))
+    pidiendo = s is not None and s["estado"] != "FIN"
+    return textos.texto_persona(negocio, horario.esta_abierto(negocio, ahora), pidiendo), s
+
+
 def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     """Aplica un mensaje a la conversación. Devuelve (respuesta, sesión).
     Si la sesión devuelta es None, la conversación se borra."""
@@ -200,6 +221,10 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         s["estado"] = volver_a
         return "Listo, no borramos nada. Sigamos donde íbamos 🙂", s
 
+    # Hablar con una persona: funciona en cualquier momento, aunque el negocio esté cerrado o en pausa
+    if _pide_persona(t, s):
+        return _pedir_persona(negocio_id, negocio, telefono, ahora, s)
+
     # Inicio (o reinicio) de conversación: aquí se revisa el horario
     if s is None or t in config.SALUDOS:
         if not horario.esta_abierto(negocio, ahora):
@@ -209,6 +234,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                     f"pedidos por alta demanda 🙏 Intenta de nuevo en un rato."), None
         # El aviso de tratamiento de datos (Ley 1581) va al inicio de cada conversación
         return (f"¡Hola! 👋 Bienvenido a {negocio['nombre']}.\n\n{textos.texto_aviso_privacidad(negocio)}"
+                "👤 Escribe *asesor* para hablar con una persona.\n\n"
                 + _menu(negocio_id, negocio),
                 nueva_sesion())
 

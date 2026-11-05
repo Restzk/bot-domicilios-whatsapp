@@ -130,6 +130,16 @@ def iniciar_db():
                 nombre       TEXT PRIMARY KEY,   -- "respaldo"
                 ultima       TEXT NOT NULL       -- fecha (YYYY-MM-DD) de la última vez que se hizo
             )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS pide_persona (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                negocio_id   TEXT NOT NULL,
+                telefono     TEXT NOT NULL,      -- se borra la fila cuando el restaurante lo atiende
+                nombre       TEXT,
+                pedido_id    INTEGER,
+                creado       TEXT NOT NULL,
+                UNIQUE (negocio_id, telefono)    -- si insiste, no se le avisa otra vez al restaurante
+            )""")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
         for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT"):
             _agregar_columna(con, "pedidos", columna)
@@ -159,6 +169,7 @@ def mensaje_nuevo(mensaje_id, telefono=None):
             limite = hace_utc(days=2)
             con.execute("DELETE FROM mensajes WHERE recibido < ?", (limite,))
             con.execute("DELETE FROM sesiones WHERE actualizado < ?", (limite,))
+            con.execute("DELETE FROM pide_persona WHERE creado < ?", (limite,))
         return cur.rowcount == 1
 
 
@@ -192,7 +203,33 @@ def borrar_datos_cliente(negocio_id, telefono):
             " comprobante=NULL WHERE negocio_id=? AND telefono=?", (anonimo, negocio_id, telefono))
         con.execute("DELETE FROM sesiones WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
         con.execute("DELETE FROM mensajes WHERE telefono=?", (telefono,))
+        con.execute("DELETE FROM pide_persona WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
         return cur.rowcount
+
+
+# ---------------------------------------------------------------- clientes que piden hablar con una persona
+def pedir_persona(negocio_id, telefono, nombre, pedido_id):
+    """Anota que el cliente quiere hablar con alguien. Devuelve True si es una petición nueva (hay que avisar)
+    y False si ya tenía una sin atender de las últimas 12 horas."""
+    with db() as con:
+        con.execute("DELETE FROM pide_persona WHERE negocio_id=? AND telefono=? AND creado < ?",
+                    (negocio_id, telefono, hace_utc(hours=12)))
+        cur = con.execute("INSERT OR IGNORE INTO pide_persona (negocio_id, telefono, nombre, pedido_id, creado)"
+                          " VALUES (?, ?, ?, ?, ?)", (negocio_id, telefono, nombre, pedido_id, ahora_utc()))
+        return cur.rowcount == 1
+
+
+def pendientes_persona(negocio_id):
+    with db() as con:
+        return con.execute("SELECT * FROM pide_persona WHERE negocio_id=? AND creado >= ? ORDER BY id",
+                           (negocio_id, hace_utc(hours=12))).fetchall()
+
+
+def atender_persona(negocio_id, peticion_id):
+    """Devuelve True si existía esa petición en este negocio."""
+    with db() as con:
+        cur = con.execute("DELETE FROM pide_persona WHERE id=? AND negocio_id=?", (peticion_id, negocio_id))
+        return cur.rowcount == 1
 
 
 # ---------------------------------------------------------------- negocios (configuración)
@@ -385,7 +422,7 @@ def pedido_por_referencia(negocio_id, referencia):
 def reiniciar_negocio(negocio_id, telefonos=()):
     """Borra pedidos, conversaciones, agotados y pausa de UN negocio (solo para el de demostración)."""
     with db() as con:
-        for tabla in ("pedidos", "sesiones", "agotados", "pausas"):
+        for tabla in ("pedidos", "sesiones", "agotados", "pausas", "pide_persona"):
             con.execute(f"DELETE FROM {tabla} WHERE negocio_id=?", (negocio_id,))
         con.executemany("DELETE FROM mensajes WHERE telefono=?", [(t,) for t in telefonos])
         # Si ya no queda ningún pedido de nadie, la numeración vuelve a empezar en #1 (solo pasa en la base de la demo)

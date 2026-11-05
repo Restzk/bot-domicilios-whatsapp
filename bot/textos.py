@@ -122,6 +122,17 @@ def texto_aviso_privacidad(negocio):
             f"Escribe *borrar mis datos* cuando quieras.\n\n")
 
 
+def texto_persona(negocio, abierto, pidiendo):
+    """Respuesta cuando el cliente pide hablar con una persona. pidiendo: va en medio de un pedido."""
+    cuando = "lo antes posible" if abierto else "cuando abramos"
+    lineas = [f"👤 Ya le avisamos a {negocio['nombre']}: una persona te contactará {cuando} a este número."]
+    if negocio.get("telefono_local"):
+        lineas.append(f"Si prefieres, llama o escribe al *{negocio['telefono_local']}*.")
+    if pidiendo:
+        lineas.append("Tu pedido sigue aquí: responde a la última pregunta cuando quieras seguir.")
+    return "\n\n".join(lineas)
+
+
 def texto_zonas(negocio):
     lineas = ["📍 ¿A qué zona va el domicilio?", ""]
     for num, z in negocio["zonas"].items():

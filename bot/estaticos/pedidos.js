@@ -79,15 +79,15 @@
 
   // ---------------------------------------------------------------- pedidos
   function pintarAlerta(filas) {
-    const numeros = filas.filter(function (f) {
+    const etiquetas = filas.filter(function (f) {
       return sinVer.has(f.dataset.aviso);
     }).map(function (f) {
       f.classList.add("nuevo");
-      return "#" + f.dataset.pedido;
+      return f.dataset.etiqueta;
     });
-    alerta.hidden = !numeros.length;
-    alertaTexto.textContent = "🔔 " + (numeros.length > 1 ? "Pedidos por revisar: " : "Pedido por revisar: ") + numeros.join(", ");
-    document.title = numeros.length ? "🔔 (" + numeros.length + ") Pedidos" : tituloOriginal;
+    alerta.hidden = !etiquetas.length;
+    alertaTexto.textContent = "🔔 Por revisar: " + etiquetas.join(", ");
+    document.title = etiquetas.length ? "🔔 (" + etiquetas.length + ") Pedidos" : tituloOriginal;
   }
 
   function revisarFilas() {

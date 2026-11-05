@@ -7,7 +7,7 @@ from werkzeug.security import generate_password_hash
 
 from app import crear_app
 from bot import cola, config, db, dueno, flujo, negocios, panel
-from tests.test_flujo import VIERNES_7PM, conversar, ultimo_pedido
+from tests.test_flujo import LUNES_3PM, VIERNES_7PM, conversar, ultimo_pedido
 
 CLAVE = "clave-larga-de-prueba"
 
@@ -311,6 +311,130 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(js.status_code, 200)
         self.assertIn("javascript", js.content_type)
         js.close()
+
+
+class TestHablarConPersona(unittest.TestCase):
+    def setUp(self):
+        with db.db() as con:
+            con.execute("DELETE FROM intentos_panel")
+        self.c = crear_app().test_client()
+
+    def entrar(self, negocio_id):
+        self.c.get("/panel/entrar")
+        with self.c.session_transaction() as s:
+            csrf = s["csrf"]
+        self.c.post("/panel/entrar", data={"negocio": negocio_id, "clave": CLAVE, "csrf": csrf})
+        with self.c.session_transaction() as s:
+            return s["csrf"]
+
+    def test_el_pedido_sigue_donde_iba_y_se_avisa_una_sola_vez(self):
+        conversar("hp-sigue", ["hola", "1"])
+        with mock.patch("bot.notificaciones.persona_pedida") as avisar:
+            r = conversar("hp-sigue", ["asesor"])
+            conversar("hp-sigue", ["AYUDA!"])  # insiste: no se le repite el aviso al restaurante
+        self.assertIn("Ya le avisamos", r)
+        self.assertIn("Tu pedido sigue aquí", r)
+        avisar.assert_called_once()
+        self.assertEqual(db.cargar_sesion("don-mario", "hp-sigue")["estado"], "CANTIDAD")
+
+    def test_el_dueno_recibe_el_telefono_del_cliente(self):
+        n = negocio_de_prueba("hp-dueno", con_clave=False)
+        negocios.guardar("hp-dueno", {**n, "dueno_telefono": "573009998877"})
+        with mock.patch("bot.whatsapp.enviar", return_value=True) as enviar:
+            hablar("hp-dueno", "57300111", ["quiero hacer un reclamo"])
+        destino, texto = enviar.call_args.args[1:3]
+        self.assertEqual(destino, "573009998877")
+        self.assertIn("57300111", texto)
+
+    def test_sin_conversacion_no_crea_sesion_ni_saluda(self):
+        r = conversar("hp-frase", ["tengo una queja"])
+        self.assertIn("Ya le avisamos", r)
+        self.assertNotIn("Tu pedido sigue", r)
+        self.assertIsNone(db.cargar_sesion("don-mario", "hp-frase"))
+
+    def test_funciona_con_el_negocio_cerrado(self):
+        r = conversar("hp-cerrado", ["asesor"], LUNES_3PM)
+        self.assertIn("cuando abramos", r)
+
+    def test_una_nota_no_se_confunde_con_pedir_una_persona(self):
+        conversar("hp-nota", ["hola", "1", "1", "0", "ana maria", "1", "Calle 10 #5-20", "1", "exacto"])
+        r = conversar("hp-nota", ["hablar con el portero"])
+        self.assertNotIn("Ya le avisamos", r)
+        self.assertEqual(db.cargar_sesion("don-mario", "hp-nota")["notas"], "hablar con el portero")
+        self.assertEqual(db.pendientes_persona("hp-nota"), [])
+
+    def test_mensaje_exacto_sirve_aunque_este_en_texto_libre(self):
+        conversar("hp-libre", ["hola", "1", "1", "0"])  # le están preguntando el nombre
+        self.assertIn("Ya le avisamos", conversar("hp-libre", ["ayuda"]))
+        self.assertEqual(db.cargar_sesion("don-mario", "hp-libre")["estado"], "NOMBRE")
+        self.assertNotIn("nombre", db.cargar_sesion("don-mario", "hp-libre"))
+
+    def test_da_el_telefono_del_local_solo_si_lo_tiene(self):
+        n = negocio_de_prueba("hp-local", con_clave=False)
+        self.assertNotIn("llama o escribe", hablar("hp-local", "c-1", ["asesor"]))
+        negocios.guardar("hp-local", {**n, "telefono_local": "6015550123"})
+        self.assertIn("6015550123", hablar("hp-local", "c-2", ["asesor"]))
+
+    def test_el_saludo_lo_menciona(self):
+        self.assertIn("*asesor*", conversar("hp-saludo", ["hola"]))
+
+    def test_panel_lo_muestra_suena_y_se_marca_atendido(self):
+        negocio_de_prueba("hp-panel")
+        hablar("hp-panel", "57300222", ["asesor"])
+        csrf = self.entrar("hp-panel")
+        pagina = self.c.get("/panel/pedidos/vivo").get_data(as_text=True)
+        self.assertIn("57300222", pagina)
+        self.assertIn('data-aviso="persona:', pagina)
+        peticion = db.pendientes_persona("hp-panel")[0]["id"]
+        r = self.c.post(f"/panel/personas/{peticion}/atendida", data={"csrf": csrf}, headers={"X-Panel-Vivo": "1"})
+        self.assertIn("atendido", r.get_json()["mensaje"])
+        self.assertNotIn("57300222", self.c.get("/panel/pedidos/vivo").get_data(as_text=True))
+        with mock.patch("bot.notificaciones.persona_pedida") as avisar:
+            hablar("hp-panel", "57300222", ["asesor"])  # ya lo atendieron: si vuelve a pedir, es otra petición
+        avisar.assert_called_once()
+
+    def test_un_negocio_no_ve_ni_toca_lo_de_otro(self):
+        negocio_de_prueba("hp-duena")
+        negocio_de_prueba("hp-ajena")
+        hablar("hp-duena", "57300333", ["asesor"])
+        peticion = db.pendientes_persona("hp-duena")[0]["id"]
+        csrf = self.entrar("hp-ajena")
+        self.assertNotIn("57300333", self.c.get("/panel/").get_data(as_text=True))
+        self.assertEqual(self.c.post(f"/panel/personas/{peticion}/atendida", data={"csrf": csrf}).status_code, 404)
+        self.assertEqual(len(db.pendientes_persona("hp-duena")), 1)
+
+    def test_borrar_mis_datos_tambien_lo_borra(self):
+        negocio_de_prueba("hp-borra", con_clave=False)
+        hablar("hp-borra", "57300444", ["asesor", "borrar mis datos", "BORRAR"])
+        self.assertEqual(db.pendientes_persona("hp-borra"), [])
+
+    def test_reiniciar_un_negocio_tambien_lo_borra(self):
+        negocio_de_prueba("hp-reinicia", con_clave=False)
+        hablar("hp-reinicia", "57300666", ["asesor"])
+        db.reiniciar_negocio("hp-reinicia")
+        self.assertEqual(db.pendientes_persona("hp-reinicia"), [])
+
+    def test_peticion_vieja_no_se_muestra_y_se_puede_pedir_de_nuevo(self):
+        negocio_de_prueba("hp-vieja", con_clave=False)
+        hablar("hp-vieja", "57300555", ["asesor"])
+        with db.db() as con:
+            con.execute("UPDATE pide_persona SET creado=? WHERE negocio_id='hp-vieja'", (db.hace_utc(hours=13),))
+        self.assertEqual(db.pendientes_persona("hp-vieja"), [])
+        with mock.patch("bot.notificaciones.persona_pedida") as avisar:
+            hablar("hp-vieja", "57300555", ["asesor"])
+        avisar.assert_called_once()
+
+    def test_telefono_del_local_en_el_panel(self):
+        negocio_de_prueba("hp-form")
+        csrf = self.entrar("hp-form")
+        datos = {"csrf": csrf, "nombre": "Local", "efectivo": "on", "minutos_expira": "20",
+                 "zona_nombre_1": "Centro", "zona_costo_1": "4000", "zona_minimo_1": "12000"}
+        for d in range(7):
+            datos.update({f"abre_{d}": "11:00", f"cierra_{d}": "22:00"})
+        self.c.post("/panel/negocio", data={**datos, "telefono_local": "601 555 0123"})
+        self.assertEqual(config.NEGOCIOS["hp-form"]["telefono_local"], "6015550123")
+        self.c.post("/panel/negocio", data={**datos, "telefono_local": "123"})
+        self.assertEqual(config.NEGOCIOS["hp-form"]["telefono_local"], "6015550123")  # inválido: no se guardó
 
 
 class TestCola(unittest.TestCase):

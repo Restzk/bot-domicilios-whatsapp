@@ -45,6 +45,7 @@ def negocio_demo():
         "emoji": "🍔",
         "phone_id": "DEMO",
         "dueno_telefono": TEL_DUENO,
+        "telefono_local": "3000000000",
         "plantilla_aviso": None,
         "plantilla_idioma": "es",
         "zona_horaria": "America/Bogota",

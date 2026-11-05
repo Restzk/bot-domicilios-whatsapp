@@ -6,6 +6,24 @@
   </form>
 </div>
 
+{% if personas %}
+<div class="tarjeta no-imprimir">
+  <h2>👤 Clientes que piden hablar con una persona</h2>
+  <table class="responsiva">
+    {% for c in personas %}
+    <tr data-aviso="persona:{{ c.id }}:{{ c.creado }}" data-etiqueta="{{ c.nombre or c.telefono }} quiere hablar">
+      <td><strong>{{ c.telefono }}</strong><br><span class="suave">{{ c.nombre or "Sin nombre todavía" }}{% if c.pedido_id %} · pedido #{{ c.pedido_id }}{% endif %}</span></td>
+      <td><span class="suave">Llámalo o escríbele a ese número.</span></td>
+      <td><form method="post" action="{{ url_for('panel.persona_atendida', peticion_id=c.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button>✅ Ya lo atendí</button>
+      </form></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
 <div class="tarjeta">
   <h1 class="no-imprimir">Pedidos por atender</h1>
   {% if not pedidos %}<p class="suave">No hay pedidos por atender.</p>{% else %}
@@ -13,7 +31,7 @@
     <thead><tr><th>#</th><th>Cliente y entrega</th><th>Pedido</th><th>Pago</th><th></th></tr></thead>
     {% for p in pedidos %}
     {# Suena igual que los avisos de WhatsApp: un link sin pagar todavía no es un pedido que haya que preparar #}
-    <tr data-pedido="{{ p.id }}"{% if not p.entrega and not (p.metodo_pago == "link" and p.estado_pago == "PENDIENTE") %} data-aviso="{{ p.id }}:{{ p.estado_pago }}:{{ p.creado }}"{% endif %}>
+    <tr data-pedido="{{ p.id }}" data-etiqueta="#{{ p.id }}"{% if not p.entrega and not (p.metodo_pago == "link" and p.estado_pago == "PENDIENTE") %} data-aviso="{{ p.id }}:{{ p.estado_pago }}:{{ p.creado }}"{% endif %}>
       <td><strong>#{{ p.id }}</strong></td>
       <td>{{ p.nombre }}<br><span class="suave">{{ p.telefono }}<br>{{ p.zona }}, {{ p.direccion }}</span>
         {% if p.ubicacion %}<br><a href="https://maps.google.com/?q={{ p.ubicacion }}" rel="noopener noreferrer" target="_blank">📍 Ver mapa</a>{% endif %}</td>

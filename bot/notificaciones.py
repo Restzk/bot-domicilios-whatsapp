@@ -110,6 +110,13 @@ def datos_borrados(negocio, telefono, cantidad_pedidos):
             resumen="Un cliente pidió borrar sus datos (Ley 1581)")
 
 
+def persona_pedida(negocio, telefono, nombre, pedido_id):
+    pedido = f" pedido #{pedido_id}" if pedido_id else ""
+    _avisar(negocio, f"👤 [CLIENTE PIDE HABLAR] {negocio['nombre']} {nombre or 'cliente'} tel={telefono}{pedido}\n"
+                     "Quiere hablar con una persona: llámalo o escríbele a ese número.",
+            resumen=f"Un cliente pide hablar con una persona: {telefono}")
+
+
 def ubicacion_recibida(negocio, pedido, ubicacion):
     _avisar(negocio, f"📍 [UBICACIÓN] pedido #{pedido['id']} de {pedido['nombre']}: {link_mapa(ubicacion)}",
             resumen=f"El cliente del pedido #{pedido['id']} mandó su ubicación")

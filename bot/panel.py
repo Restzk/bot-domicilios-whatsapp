@@ -154,7 +154,7 @@ def salir():
 # ---------------------------------------------------------------- pedidos
 def _datos_pedidos(negocio_id, negocio):
     return dict(negocio=negocio, pedidos=db.pedidos_por_atender(negocio_id, 50),
-                pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
+                personas=db.pendientes_persona(negocio_id), pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
                 acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO,
                 nombre_metodo=NOMBRE_METODO, nombre_estado=NOMBRE_ESTADO, nombre_entrega=NOMBRE_ENTREGA)
 
@@ -194,6 +194,14 @@ def accion_pedido(negocio_id, negocio, pedido_id, accion):
     respuesta, avisos = resultado
     dueno.enviar_avisos(negocio, avisos)
     return _responder(respuesta)
+
+
+@bp.post("/personas/<int:peticion_id>/atendida")
+@requiere_entrar
+def persona_atendida(negocio_id, negocio, peticion_id):
+    if not db.atender_persona(negocio_id, peticion_id):
+        abort(404)
+    return _responder("✅ Listo, cliente atendido.")
 
 
 @bp.post("/pausa")
@@ -299,6 +307,10 @@ def _leer_formulario_negocio(negocio, form):
     if tel and not 10 <= len(tel) <= 15:
         errores.append("El WhatsApp del dueño debe tener indicativo y número, ej: 573001234567.")
     nuevo["dueno_telefono"] = tel or None
+    local = re.sub(r"\D", "", form.get("telefono_local", ""))
+    if local and not 7 <= len(local) <= 15:
+        errores.append("El teléfono del local debe tener entre 7 y 15 números.")
+    nuevo["telefono_local"] = local or None
     nuevo["plantilla_aviso"] = _texto(form.get("plantilla_aviso"), 60)
     politica = (form.get("politica_datos") or "").strip()
     if politica and not re.fullmatch(r"https://[^\s<>\"]{4,300}", politica):

@@ -9,6 +9,7 @@
     <p><label>Nombre<br><input type="text" name="nombre" value="{{ negocio.nombre }}" maxlength="60" required></label></p>
     <p><label>Emoji del menú<br><input type="text" name="emoji" value="{{ negocio.emoji }}" maxlength="4"></label></p>
     <p><label>WhatsApp del dueño (recibe los avisos)<br><input type="text" name="dueno_telefono" value="{{ negocio.dueno_telefono or '' }}" placeholder="573001234567" inputmode="numeric"></label></p>
+    <p><label>Teléfono del local para los clientes (el bot se lo da a quien pide hablar con una persona; no uses el número del bot)<br><input type="text" name="telefono_local" value="{{ negocio.telefono_local or '' }}" placeholder="3001234567" inputmode="numeric"></label></p>
     <p><label>Nombre de la plantilla de aviso aprobada en Meta<br><input type="text" name="plantilla_aviso" value="{{ negocio.plantilla_aviso or '' }}" placeholder="aviso_pedido"></label></p>
     <p><label>Link a la política de tratamiento de datos (Ley 1581)<br><input type="text" name="politica_datos" value="{{ negocio.politica_datos or '' }}" placeholder="https://..."></label></p>
   </div>

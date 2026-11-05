@@ -91,6 +91,7 @@ def plantilla(nombre, negocio_id):
         "emoji": "🍽️",
         "phone_id": "",
         "dueno_telefono": None,
+        "telefono_local": None,
         "plantilla_aviso": None,
         "plantilla_idioma": "es",
         "zona_horaria": "America/Bogota",
