@@ -111,6 +111,29 @@ gunicorn app:app                                 servidor de producción (Linux)
 - `requirements.txt` tiene versiones **exactas** (`==`): el hosting instala siempre lo mismo que se probó.
   Para actualizar una librería: cambia su versión, corre las pruebas, y solo si pasan sube el cambio.
 
+## Mapa del código con graphify
+
+Uso [graphify](https://github.com/Graphify-Labs/graphify) para ver el proyecto como un mapa interactivo: cada punto es
+un archivo, una función o una clase, y las líneas muestran cómo se conectan. No es parte del bot ni se instala en el
+servidor: es solo una herramienta para trabajar en mi computador.
+
+Me sirve para:
+
+- **Entender el código mientras aprendo Python**: ver qué partes son las más importantes y por dónde empezar a leer.
+- **Cambiar algo con menos riesgo**: antes de tocar una función, ver qué otras partes dependen de ella.
+- **Seguir un recorrido completo**: por ejemplo, desde que el cliente paga hasta que suena el aviso en el panel.
+- **Preguntarle a la IA sobre el proyecto**: puede consultar el mapa sin tener que leer todos los archivos.
+
+```bash
+graphify update .                       # crea o actualiza el mapa (hay que correrlo después de cambiar el código)
+graphify explain "handle_message"       # explica una función y con qué se conecta
+graphify path "handle_message" "db"     # muestra cómo se conectan dos partes
+```
+
+El mapa queda en `graphify-out/graph.html`, que se abre con doble clic en el navegador. Esa carpeta no se sube a GitHub.
+Con `graphify update` el código se analiza en el computador, sin usar inteligencia artificial, y no entran los archivos
+de `.gitignore`, como `.env` y las bases de datos con datos de clientes.
+
 ## Publicar en un hosting (Render, Railway o un VPS)
 
 El `Procfile` ya trae el comando de arranque: `gunicorn` con **1 proceso y 8 hilos**. Es lo adecuado para

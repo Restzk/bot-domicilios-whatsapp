@@ -38,3 +38,6 @@ Bot212M/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Mapa de graphify: se genera en cada PC
+graphify-out/
