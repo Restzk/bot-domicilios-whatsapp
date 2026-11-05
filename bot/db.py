@@ -141,7 +141,9 @@ def iniciar_db():
                 UNIQUE (negocio_id, telefono)    -- si insiste, no se le avisa otra vez al restaurante
             )""")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
-        for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT"):
+        for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT",
+                        "por_devolver INTEGER DEFAULT 0",  # 1: entró plata de un pedido que no va a salir
+                        "pago_tardio INTEGER DEFAULT 0"):  # 1: pagó con el pedido vencido o rechazado
             _agregar_columna(con, "pedidos", columna)
         # Una conversación crea como máximo un pedido, aunque el cliente mande "si" dos veces a la vez
         con.execute("CREATE UNIQUE INDEX IF NOT EXISTS un_pedido_por_sesion ON pedidos (sesion)")
@@ -182,13 +184,14 @@ def mensajes_recientes(telefono, segundos=60):
 
 # ---------------------------------------------------------------- privacidad (Ley 1581)
 def tiene_pedido_activo(negocio_id, telefono):
-    """¿Hay un pedido de este cliente que el negocio todavía necesita (pago por verificar, o sin entregar
-    en las últimas 12 horas)? Mientras exista, no se pueden borrar sus datos."""
+    """¿Hay un pedido de este cliente que el negocio todavía necesita (pago por verificar, plata por devolver,
+    o sin entregar en las últimas 12 horas)? Mientras exista, no se pueden borrar sus datos."""
     with db() as con:
         return con.execute(
-            "SELECT 1 FROM pedidos WHERE negocio_id=? AND telefono=? AND entrega IS NOT 'CANCELADO' AND ("
+            "SELECT 1 FROM pedidos WHERE negocio_id=? AND telefono=? AND (por_devolver=1 OR"
+            " (entrega IS NOT 'CANCELADO' AND ("
             f" estado_pago IN {_sql_en(ESPERANDO_PAGO)} OR"
-            f" (estado_pago IN {_sql_en(VENDIDO)} AND creado >= ?)) LIMIT 1",
+            f" (estado_pago IN {_sql_en(VENDIDO)} AND creado >= ?)))) LIMIT 1",
             (negocio_id, telefono, hace_utc(hours=12))).fetchone() is not None
 
 
@@ -439,22 +442,24 @@ def registrar_pago_wompi(negocio_id, referencia, estado_wompi, monto, moneda, wo
                              (referencia, negocio_id)).fetchone()
         if pedido is None:
             return None  # referencia que no es nuestra
+        cancelado = pedido["entrega"] == "CANCELADO"  # si entra plata de un pedido cancelado, hay que devolverla
 
         if estado_wompi == "APPROVED":
             if monto != pedido["total"] * 100 or moneda != "COP":
                 # El valor pagado no coincide con el pedido: no se despacha, lo revisa una persona.
                 # Nunca se baja de APROBADO a REVISAR, ni se vuelve a alertar si ya estaba en REVISAR.
-                cur = con.execute("UPDATE pedidos SET estado_pago='REVISAR', wompi_id=? "
+                cur = con.execute("UPDATE pedidos SET estado_pago='REVISAR', wompi_id=?, por_devolver=? "
                                   "WHERE id=? AND estado_pago NOT IN ('APROBADO', 'REVISAR')",
-                                  (wompi_id, pedido["id"]))
+                                  (wompi_id, int(cancelado), pedido["id"]))
                 return {"pedido": pedido, "estado": "REVISAR", "tardio": False} if cur.rowcount else None
-            cur = con.execute("UPDATE pedidos SET estado_pago='APROBADO', wompi_id=?, pagado=? "
-                              "WHERE id=? AND estado_pago!='APROBADO'", (wompi_id, ahora_utc(), pedido["id"]))
-            if cur.rowcount == 0:
-                return None
             # El dinero llegó, aunque tarde o tras un rechazo previo (el cliente pudo reintentar
             # con el mismo link): nunca se ignora, pero se confirma con el cliente antes de despachar
-            tardio = pedido["estado_pago"] != "PENDIENTE" or pedido["entrega"] == "CANCELADO"
+            tardio = pedido["estado_pago"] != "PENDIENTE" or cancelado
+            cur = con.execute("UPDATE pedidos SET estado_pago='APROBADO', wompi_id=?, pagado=?, pago_tardio=?,"
+                              " por_devolver=? WHERE id=? AND estado_pago!='APROBADO'",
+                              (wompi_id, ahora_utc(), int(tardio), int(cancelado), pedido["id"]))
+            if cur.rowcount == 0:
+                return None
             return {"pedido": pedido, "estado": "APROBADO", "tardio": tardio}
 
         if estado_wompi in ("DECLINED", "ERROR", "VOIDED"):
@@ -521,6 +526,21 @@ def marcar_entrega(negocio_id, pedido_id, entrega):
             cur = con.execute("UPDATE pedidos SET entrega='CANCELADO' WHERE id=? AND negocio_id=?"
                               " AND entrega IS NOT 'CANCELADO'", (pedido_id, negocio_id))
         return cur.rowcount == 1
+
+
+def marcar_por_devolver(negocio_id, pedido_id, por_devolver=True):
+    """Anota si hay plata por devolverle al cliente de este pedido. Devuelve True si cambió algo."""
+    with db() as con:
+        cur = con.execute("UPDATE pedidos SET por_devolver=? WHERE id=? AND negocio_id=? AND por_devolver=?",
+                          (int(por_devolver), pedido_id, negocio_id, int(not por_devolver)))
+        return cur.rowcount == 1
+
+
+def pedidos_por_devolver(negocio_id):
+    """Pedidos con plata por devolver. No caducan: se quedan hasta que el dueño diga que la devolvió."""
+    with db() as con:
+        return con.execute("SELECT * FROM pedidos WHERE negocio_id=? AND por_devolver=1 ORDER BY id",
+                           (negocio_id,)).fetchall()
 
 
 def pedidos_desde(negocio_id, desde_utc):

@@ -270,7 +270,7 @@ def pagar(referencia):
                                         int(datetime.now().timestamp()))
             _, cambio = pagos.procesar_evento_pago(NEGOCIO, evento)
             if cambio:
-                _guardar("cliente", "bot", textos.texto_resultado_pago(cambio))
+                _guardar("cliente", "bot", textos.texto_resultado_pago(config.NEGOCIOS[NEGOCIO], cambio))
         # Después de pagar se vuelve a la página con GET: recargarla no muestra "¿reenviar formulario?"
         return redirect(url_for("demo.pagar", referencia=referencia))
     negocio = config.NEGOCIOS[NEGOCIO]

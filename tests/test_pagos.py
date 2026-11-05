@@ -4,7 +4,7 @@ from datetime import datetime
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
-from bot import db, flujo, pagos, textos
+from bot import config, db, flujo, pagos, textos
 
 EVENTOS = "test_events_secret"
 INTEGRIDAD = "test_integrity_secret"
@@ -79,7 +79,7 @@ class TestWebhookDePagos(unittest.TestCase):
         _, res = pagos.procesar_evento_pago("don-mario", evento(ref, "DECLINED", 5900000, tx_id="1111"))
         self.assertEqual(res["estado"], "RECHAZADO")
         self.assertEqual(db.estado_pedido(pid), "RECHAZADO")
-        self.assertIn("no fue aprobado", textos.texto_resultado_pago(res))
+        self.assertIn("no fue aprobado", textos.texto_resultado_pago(config.NEGOCIOS["don-mario"], res))
 
     def test_link_vencido_expira_pero_un_pago_tardio_se_acepta(self):
         _, ref, pid = pedir_con_link("p-tardio")

@@ -6,6 +6,7 @@ Es un panel por WhatsApp (el panel web de panel.py usa estas mismas funciones):
   rechazar 12       el pago del pedido 12 no llegó o es falso -> se avisa al cliente
   salio 12          el domiciliario salió con el pedido 12 -> se avisa al cliente
   cancelar 12       el restaurante cancela el pedido 12 -> se avisa al cliente
+  devuelto 12       ya le devolví la plata al cliente del pedido 12
   agotado 3         el producto 3 del menú no se ofrece hasta escribir "disponible 3"
   disponible 3      vuelve a ofrecerlo
   menu              el menú con lo que está agotado
@@ -28,6 +29,7 @@ AYUDA = ("🔧 *Comandos del dueño*\n"
          "*pagado 12* / *rechazar 12* - confirmar o rechazar el pago del pedido 12\n"
          "*salio 12* - avisar al cliente que su pedido va en camino\n"
          "*cancelar 12* - cancelar el pedido 12 y avisarle al cliente\n"
+         "*devuelto 12* - ya le devolviste la plata al cliente del pedido 12\n"
          "*agotado 3* / *disponible 3* - quitar o volver a poner el producto 3 del menú\n"
          "*menu* - ver el menú con lo agotado\n"
          "*resumen* - ventas de hoy (o *resumen semana*, *resumen mes*)\n"
@@ -68,7 +70,7 @@ def manejar(negocio_id, negocio, texto, ahora=None):
     if t == "reanudar":
         db.pausar(negocio_id, False)
         return "▶️ Listo: vuelvo a tomar pedidos.", []
-    m = re.fullmatch(r"(pagado|rechazar|salio|cancelar|agotado|disponible) #?([0-9]{1,9})", t)
+    m = re.fullmatch(r"(pagado|rechazar|salio|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})", t)
     if not m:
         return None
     accion, numero = m.group(1), int(m.group(2))
@@ -81,12 +83,18 @@ def manejar(negocio_id, negocio, texto, ahora=None):
         return _salio(negocio_id, pedido)
     if accion == "cancelar":
         return _cancelar(negocio_id, pedido)
+    if accion == "devuelto":
+        return _devuelto(negocio_id, pedido)
     return _decidir_pago(negocio_id, negocio, pedido, accion == "pagado")
 
 
 def _listar(negocio_id):
     pedidos = db.pedidos_por_atender(negocio_id)
     estado = "⏸️ Bot en PAUSA (escribe *reanudar*)\n\n" if db.esta_pausado(negocio_id) else ""
+    devolver = db.pedidos_por_devolver(negocio_id)
+    if devolver:
+        numeros = ", ".join(f"#{p['id']}" for p in devolver)
+        estado += f"💸 Plata por devolver: {numeros}. Cuando la devuelvas escribe: devuelto {devolver[0]['id']}\n\n"
     if not pedidos:
         return estado + "No hay pedidos por atender."
     lineas = [estado + "📋 *Pedidos por atender*"]
@@ -101,6 +109,23 @@ def _listar(negocio_id):
     return "\n".join(lineas)
 
 
+def _recordar_devolucion(pedido):
+    """Lo que se le recuerda al dueño cuando entró plata de un pedido que no va a salir."""
+    if pedido["estado_pago"] == "REVISAR":
+        que_hacer = ("A este pedido le entró un pago por otro valor. Revisa en tu panel de Wompi cuánto fue "
+                     "y devuélvele el dinero al cliente.")
+    else:
+        que_hacer = (f"Este pedido ya estaba PAGADO ({plata(pedido['total'])}). "
+                     "Devuélvele el dinero al cliente (desde tu panel de Wompi si pagó por link).")
+    return f"⚠️ {que_hacer} Cuando lo hagas, toca Ya la devolví en el panel o escribe: devuelto {pedido['id']}"
+
+
+def _devuelto(negocio_id, pedido):
+    if not db.marcar_por_devolver(negocio_id, pedido["id"], False):
+        return f"El pedido #{pedido['id']} no tiene plata por devolver.", []
+    return f"✅ Listo, anoté que ya devolviste la plata del pedido #{pedido['id']}.", []
+
+
 def _decidir_pago(negocio_id, negocio, pedido, aprobado):
     pedido_id = pedido["id"]
     if pedido["entrega"] == "CANCELADO":
@@ -111,6 +136,12 @@ def _decidir_pago(negocio_id, negocio, pedido, aprobado):
         notificaciones.pedido_pagado(negocio, pedido)
         return (f"✅ Pedido #{pedido_id} marcado como pagado. Ya le avisé al cliente.",
                 [(pedido["telefono"], "✅ ¡Confirmamos tu pago! Tu pedido ya está en preparación.")])
+    if pedido["estado_pago"] == "REVISAR":  # Wompi sí cobró, aunque otro valor: esa plata hay que devolverla
+        db.marcar_por_devolver(negocio_id, pedido_id)
+        return (f"❌ Pedido #{pedido_id} rechazado. Ya le avisé al cliente.\n{_recordar_devolucion(pedido)}",
+                [(pedido["telefono"], "😕 Recibimos un pago por un valor distinto al de tu pedido, así que el pedido "
+                                      "no saldrá. Te devolveremos ese dinero. Si tienes dudas, escribe *asesor*. "
+                                      "Escribe *hola* para hacer otro pedido.")])
     return (f"❌ Pedido #{pedido_id} rechazado. Ya le avisé al cliente.",
             [(pedido["telefono"], "😕 No pudimos confirmar tu pago, así que el pedido no saldrá. "
                                   "Si crees que es un error, escribe *asesor*. Escribe *hola* para hacer otro pedido.")])
@@ -137,9 +168,9 @@ def _cancelar(negocio_id, pedido):
         return f"El pedido #{pedido_id} ya estaba cancelado.", []
     respuesta = f"🚫 Pedido #{pedido_id} cancelado. Ya le avisé al cliente."
     al_cliente = "😔 Lo sentimos, el restaurante tuvo que cancelar tu pedido."
-    if pedido["estado_pago"] == "APROBADO":  # ya pagó: hay que devolverle la plata
-        respuesta += (f"\n⚠️ Este pedido ya estaba PAGADO ({plata(pedido['total'])}). "
-                      "Devuélvele el dinero al cliente (desde tu panel de Wompi si pagó por link).")
+    if pedido["estado_pago"] in ("APROBADO", "REVISAR"):  # ya pagó: hay que devolverle la plata
+        db.marcar_por_devolver(negocio_id, pedido_id)
+        respuesta += f"\n{_recordar_devolucion(pedido)}"
         al_cliente += " Te devolveremos el dinero que pagaste."
     al_cliente += " Si tienes dudas, escribe *asesor*. Escribe *hola* para hacer otro pedido."
     return respuesta, [(pedido["telefono"], al_cliente)]

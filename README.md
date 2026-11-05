@@ -11,6 +11,9 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 - 👆 **Menú para tocar**: el cliente abre una lista de WhatsApp y elige sin escribir números. Con más de 10 productos
   y al menos 2 categorías, elige primero la categoría; si una lista no cabe, aparece "Ver más". Si la lista no se
   puede enviar, llega el mismo menú como texto numerado, y escribir el número siempre funciona.
+- 💸 **Plata por devolver**: si entra un pago de un pedido que no va a salir (cancelado, o con otro valor y rechazado),
+  el panel lo avisa hasta que el dueño toque **Ya la devolví** (o escriba `devuelto 12`).
+- 🕒 Cada restaurante pone en su panel el tiempo de entrega que se le promete al cliente.
 - 👤 **Hablar con una persona**: si el cliente escribe *asesor*, *ayuda* o *reclamo*, el bot le da el teléfono del
   local y le avisa al restaurante en el panel y por WhatsApp, sin perder el pedido que iba haciendo.
 - 📝 Notas para la cocina ("sin cebolla") antes de confirmar.

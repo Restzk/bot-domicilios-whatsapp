@@ -1,13 +1,15 @@
 """
 NOTIFICACIONES: los avisos que recibe el negocio (cocina o dueño).
-Siempre se imprimen en consola (sirve en el simulador y queda en los logs del hosting) y, si el negocio
-tiene "dueno_telefono", también le llegan por WhatsApp desde el número del bot.
+Si el negocio tiene "dueno_telefono", le llegan por WhatsApp desde el número del bot. Solo el simulador los
+imprime en consola (AVISOS_EN_CONSOLA=1): en el hosting la consola queda guardada en los logs, y ahí no deben
+quedar nombres, teléfonos ni direcciones de clientes (ni "borrar mis datos" podría borrarlos de ahí).
 
 Regla de 24 horas de Meta: un mensaje normal solo llega si el dueño le escribió al bot en las últimas
 24 h. Si no llega y el negocio tiene "plantilla_aviso" configurada, se manda esa plantilla aprobada
 (ver README) para que el aviso nunca se pierda. El dueño escribe *pedidos* y ve el detalle.
 """
 import json
+import os
 
 from . import config, whatsapp
 from .calculos import plata, total
@@ -15,9 +17,11 @@ from .textos import link_mapa, texto_cambio
 
 
 def _a_consola(texto):
-    """Copia del aviso en la consola (sirve en el simulador y en los logs del hosting). Si la consola no
-    soporta emojis (algunas de Windows o de servidores), se cambian por "?" en vez de fallar: un registro
-    nunca debe impedir que el pedido se guarde ni que el aviso le llegue al dueño."""
+    """Copia del aviso en la consola, solo para el simulador. Si la consola no soporta emojis (algunas de
+    Windows), se cambian por "?" en vez de fallar: un registro nunca debe impedir que el pedido se guarde
+    ni que el aviso le llegue al dueño."""
+    if os.environ.get("AVISOS_EN_CONSOLA") != "1":
+        return
     try:
         print(f"\n{texto}\n")
     except UnicodeEncodeError:

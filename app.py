@@ -122,8 +122,9 @@ def crear_app():
         codigo, resultado = pagos.procesar_evento_pago(negocio_id, evento, request.headers.get("X-Event-Checksum"))
         if resultado:  # avisarle al cliente por WhatsApp (en segundo plano)
             telefono = resultado["pedido"]["telefono"]
-            cola.encolar(telefono, whatsapp.enviar, config.NEGOCIOS[negocio_id]["phone_id"], telefono,
-                         textos.texto_resultado_pago(resultado))
+            negocio = config.NEGOCIOS[negocio_id]
+            cola.encolar(telefono, whatsapp.enviar, negocio["phone_id"], telefono,
+                         textos.texto_resultado_pago(negocio, resultado))
         return "", codigo  # Wompi reintenta si no recibe 200
 
     panel.registrar(app)

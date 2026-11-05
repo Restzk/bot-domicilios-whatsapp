@@ -186,29 +186,33 @@ def link_mapa(ubicacion):
     return f"https://maps.google.com/?q={ubicacion}" if ubicacion else ""
 
 
+def tiempo_entrega(negocio):
+    return negocio.get("tiempo_entrega") or config.TIEMPO_ENTREGA
+
+
 def texto_confirmacion(negocio, s):
     valor = plata(total(negocio, s))
     if s["pago"] == "efectivo":
-        return (f"🎉 ¡Pedido confirmado! Llegará en aproximadamente {config.TIEMPO_ENTREGA}. "
+        return (f"🎉 ¡Pedido confirmado! Llegará en aproximadamente {tiempo_entrega(negocio)}. "
                 f"Pagas {valor} en efectivo al recibirlo.")
     if s["pago"] == "transferencia":
         return (f"🎉 ¡Pedido recibido! Para despacharlo, transfiere *{valor}* a:\n"
                 f"{negocio['pagos']['transferencia']}\n\n"
                 f"Luego envía la captura del comprobante por este chat. "
-                f"Cuando el negocio la verifique, tu pedido sale (≈ {config.TIEMPO_ENTREGA}).")
+                f"Cuando el negocio la verifique, tu pedido sale (≈ {tiempo_entrega(negocio)}).")
     link = pagos.generar_link_pago(negocio, total(negocio, s), s["referencia"])
     minutos = pagos.minutos_expira(negocio)
     return (f"🎉 ¡Pedido recibido! Paga *{valor}* en este link (vale por {minutos} minutos):\n{link}\n\n"
-            f"Apenas se confirme el pago te avisamos aquí y tu pedido sale (≈ {config.TIEMPO_ENTREGA}).")
+            f"Apenas se confirme el pago te avisamos aquí y tu pedido sale (≈ {tiempo_entrega(negocio)}).")
 
 
-def texto_resultado_pago(resultado):
+def texto_resultado_pago(negocio, resultado):
     """Mensaje al cliente cuando Wompi avisa el resultado de su pago."""
     if resultado["estado"] == "APROBADO":
         extra = (" Como tu pedido ya estaba cerrado (link vencido o pago anterior rechazado), "
                  "el negocio confirmará contigo antes de despachar."
                  if resultado["tardio"] else "")
-        return f"✅ ¡Pago recibido! Tu pedido ya está en preparación (≈ {config.TIEMPO_ENTREGA}).{extra}"
+        return f"✅ ¡Pago recibido! Tu pedido ya está en preparación (≈ {tiempo_entrega(negocio)}).{extra}"
     if resultado["estado"] == "REVISAR":
         return "Recibimos tu pago, pero el valor no coincide con el pedido. El negocio se comunicará contigo."
     return "😕 Tu pago no fue aprobado. Escribe *hola* para hacer el pedido de nuevo o elegir otro método de pago."

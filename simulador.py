@@ -14,6 +14,7 @@ con estos comandos (actúan sobre el último pedido con link de este cliente):
   $monto 1000     se pagó otro valor (en pesos)    -> el pedido queda en REVISAR
   $falso          un impostor finge ser Wompi      -> firma inválida, el bot lo ignora
 """
+import os
 import sys
 import time
 from datetime import datetime
@@ -82,11 +83,12 @@ def simular_wompi(negocio_id, negocio, telefono, texto):
               f"Estado del pedido: {db.estado_pedido(pedido['id'])}.\n")
     else:
         print(f"[servidor → Wompi] {codigo}: recibido. El pedido pasa a {resultado['estado']}.")
-        print(f"\nBot (al cliente {pedido['telefono']}) > {textos.texto_resultado_pago(resultado)}\n")
+        print(f"\nBot (al cliente {pedido['telefono']}) > {textos.texto_resultado_pago(negocio, resultado)}\n")
     return codigo, resultado
 
 
 def main():
+    os.environ["AVISOS_EN_CONSOLA"] = "1"  # aquí no hay WhatsApp: los avisos al negocio se ven en la terminal
     negocio_id = valor_de("--negocio", "don-mario")
     negocio = config.NEGOCIOS[negocio_id]
     demo = activar_wompi_demo(negocio)

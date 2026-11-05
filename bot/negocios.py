@@ -92,6 +92,7 @@ def plantilla(nombre, negocio_id):
         "phone_id": "",
         "dueno_telefono": None,
         "telefono_local": None,
+        "tiempo_entrega": config.TIEMPO_ENTREGA,
         "plantilla_aviso": None,
         "plantilla_idioma": "es",
         "zona_horaria": "America/Bogota",

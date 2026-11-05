@@ -32,7 +32,7 @@ VENTANA_INTENTOS = 15 * 60     # los intentos fallidos se cuentan en esta ventan
 INTENTOS_MAX_IP = 5            # por dirección IP: frena a quien prueba claves desde un lugar
 INTENTOS_MAX_NEGOCIO = 10      # por negocio: frena a quien ataca un restaurante desde muchas IP
                                # (más alto, para que un atacante no deje sin panel al dueño tan fácil)
-ACCIONES = ("pagado", "rechazar", "salio", "cancelar")
+ACCIONES = ("pagado", "rechazar", "salio", "cancelar", "devuelto")
 # Cómo se le muestran al dueño los estados internos (en vez de "APROBADO · EN_CAMINO")
 NOMBRE_METODO = {"efectivo": "💵 Efectivo", "transferencia": "🏦 Transferencia", "link": "💳 Link de pago"}
 NOMBRE_ESTADO = {"CONTRA_ENTREGA": "Se cobra al entregar", "PENDIENTE": "⏳ Esperando pago", "APROBADO": "✅ Pagado",
@@ -154,7 +154,7 @@ def salir():
 # ---------------------------------------------------------------- pedidos
 def _datos_pedidos(negocio_id, negocio):
     return dict(negocio=negocio, pedidos=db.pedidos_por_atender(negocio_id, 50),
-                personas=db.pendientes_persona(negocio_id), pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
+                personas=db.pendientes_persona(negocio_id), devoluciones=db.pedidos_por_devolver(negocio_id), pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
                 acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO,
                 nombre_metodo=NOMBRE_METODO, nombre_estado=NOMBRE_ESTADO, nombre_entrega=NOMBRE_ENTREGA)
 
@@ -288,7 +288,7 @@ def datos_negocio(negocio_id, negocio):
             negocios.guardar(negocio_id, nuevo)
             flash("✅ Datos guardados.")
         return redirect(url_for("panel.datos_negocio"))
-    return render_template("panel/negocio.html", negocio=negocio, dias=config.DIAS)
+    return render_template("panel/negocio.html", negocio=negocio, dias=config.DIAS, config_tiempo=config.TIEMPO_ENTREGA)
 
 
 def _leer_formulario_negocio(negocio, form):
@@ -311,6 +311,7 @@ def _leer_formulario_negocio(negocio, form):
     if local and not 7 <= len(local) <= 15:
         errores.append("El teléfono del local debe tener entre 7 y 15 números.")
     nuevo["telefono_local"] = local or None
+    nuevo["tiempo_entrega"] = _texto(form.get("tiempo_entrega"), 30) or config.TIEMPO_ENTREGA
     nuevo["plantilla_aviso"] = _texto(form.get("plantilla_aviso"), 60)
     politica = (form.get("politica_datos") or "").strip()
     if politica and not re.fullmatch(r"https://[^\s<>\"]{4,300}", politica):
