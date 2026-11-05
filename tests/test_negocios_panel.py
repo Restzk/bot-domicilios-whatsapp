@@ -252,6 +252,66 @@ class TestPanel(unittest.TestCase):
         self.c.post(f"/panel/pedidos/{pid}/pagado", data={"csrf": csrf})
         self.assertEqual(db.estado_pedido(pid), "PENDIENTE")
 
+    def test_pantalla_en_vivo_pide_entrar(self):
+        self.assertEqual(self.c.get("/panel/pedidos/vivo").status_code, 302)
+
+    def test_pantalla_en_vivo_solo_muestra_lo_propio(self):
+        conversar("pv-ajeno", ["hola", "3", "2", "0", "ana", "1", "Calle 10 #5-20", "2", "si"])
+        negocio_de_prueba("pv-otro")
+        self.entrar("pv-otro")
+        pagina = self.c.get("/panel/pedidos/vivo").get_data(as_text=True)
+        self.assertNotIn("pv-ajeno", pagina)
+        self.assertIn("No hay pedidos por atender", pagina)
+        self.assertNotIn("<html", pagina)  # solo el pedazo que se reemplaza, no la página entera
+
+    def test_cuando_suena_cada_pedido(self):
+        conversar("pv-pago", ["hola", "3", "2", "0", "ana", "1", "Calle 10 #5-20", "2", "si"])  # transferencia
+        pedido = ultimo_pedido("pv-pago")
+        pid = pedido["id"]
+        aviso = f'data-aviso="{pid}:{{}}:{pedido["creado"]}"'
+        db.guardar_clave_panel("don-mario", generate_password_hash(CLAVE))
+        _, csrf = self.entrar("don-mario")
+        vivo = lambda: self.c.get("/panel/pedidos/vivo").get_data(as_text=True)
+        self.assertIn(aviso.format("PENDIENTE"), vivo())  # transferencia: suena para que revisen el pago
+        with mock.patch("bot.whatsapp.enviar"):
+            self.c.post(f"/panel/pedidos/{pid}/pagado", data={"csrf": csrf})
+        self.assertIn(aviso.format("APROBADO"), vivo())   # cambia la clave: vuelve a sonar, ya se puede preparar
+        with mock.patch("bot.whatsapp.enviar"):
+            self.c.post(f"/panel/pedidos/{pid}/salio", data={"csrf": csrf})
+        self.assertNotIn(f'data-aviso="{pid}:', vivo())   # ya salió: no hay nada que avisar
+
+    def test_link_sin_pagar_no_suena_pero_se_ve(self):
+        conversar("pv-link", ["hola", "3", "2", "0", "ana", "1", "Calle 10 #5-20", "2", "si"])
+        pid = ultimo_pedido("pv-link")["id"]
+        with db.db() as con:
+            con.execute("UPDATE pedidos SET metodo_pago='link' WHERE id=?", (pid,))
+        db.guardar_clave_panel("don-mario", generate_password_hash(CLAVE))
+        self.entrar("don-mario")
+        pagina = self.c.get("/panel/pedidos/vivo").get_data(as_text=True)
+        self.assertIn(f'data-pedido="{pid}"', pagina)
+        self.assertNotIn(f'data-aviso="{pid}:', pagina)
+
+    def test_botones_sin_recargar_responden_con_el_mensaje(self):
+        negocio_de_prueba("pv-boton")
+        _, csrf = self.entrar("pv-boton")
+        r = self.c.post("/panel/pausa", data={"csrf": csrf}, headers={"X-Panel-Vivo": "1"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("en pausa", r.get_json()["mensaje"])
+        self.assertTrue(db.esta_pausado("pv-boton"))
+        self.assertEqual(self.c.post("/panel/pausa", data={}, headers={"X-Panel-Vivo": "1"}).status_code, 400)  # CSRF
+        self.assertEqual(self.c.post("/panel/pausa", data={"csrf": csrf}).status_code, 302)  # sin JavaScript
+
+    def test_el_script_respeta_la_politica_de_seguridad(self):
+        negocio_de_prueba("pv-script")
+        self.entrar("pv-script")
+        r = self.c.get("/panel/")
+        self.assertIn('<script src="/panel/estaticos/pedidos.js">', r.get_data(as_text=True))
+        self.assertNotIn("unsafe-inline", r.headers["Content-Security-Policy"].replace("style-src 'self' 'unsafe-inline'", ""))
+        js = self.c.get("/panel/estaticos/pedidos.js")
+        self.assertEqual(js.status_code, 200)
+        self.assertIn("javascript", js.content_type)
+        js.close()
+
 
 class TestCola(unittest.TestCase):
     def test_un_error_en_la_cola_no_se_propaga(self):

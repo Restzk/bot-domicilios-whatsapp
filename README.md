@@ -36,6 +36,8 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
   respaldo para que el aviso llegue aunque el dueño no haya escrito en 24 horas).
 - 🖥️ **Panel web** (`/panel`) para cada restaurante: pedidos con botones (pagado, salió, cancelar), resumen
   del día, pausa, y edición de menú, precios, agotados, zonas, horario y formas de pago, sin tocar código.
+  Los pedidos aparecen solos en el computador del local, suenan hasta que alguien toca **Entendido** y se pueden
+  imprimir; el WhatsApp del dueño sigue llegando como respaldo.
 - 🏪 **Varios restaurantes sin tocar código**: la configuración vive en la base de datos y se crea con `admin.py`.
 - 🔒 **Ley 1581 (habeas data)**: aviso de tratamiento de datos al inicio de cada conversación y comando
   `borrar mis datos`, que anonimiza los pedidos del cliente sin alterar las ventas del resumen.

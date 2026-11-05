@@ -24,6 +24,20 @@
   button.peligro { color:var(--peligro); }
   .suave { color:var(--suave); font-size:13px; } .fila { display:flex; flex-wrap:wrap; gap:6px; } form.en-linea { display:inline; }
   pre { white-space:pre-wrap; margin:0; font:inherit; }
+  [hidden] { display:none !important; }
+  .barra { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; padding:10px 14px; margin-bottom:12px; border-radius:8px; background:var(--tarjeta); border:1px solid var(--borde); }
+  .barra-alerta { position:sticky; top:8px; z-index:1; background:#b54708; border-color:#b54708; color:#fff; font-size:18px; font-weight:600; }
+  .barra-alerta button { color:#1d2330; background:#fff; border-color:#fff; }
+  .barra-peligro { background:#b42318; border-color:#b42318; color:#fff; font-weight:600; }
+  tr.nuevo td { background:rgba(247, 144, 9, .22); }
+  tr.nuevo td:first-child { box-shadow:inset 4px 0 0 #f79009; }
+  @media print {
+    body { background:#fff; color:#000; font-size:14px; }
+    header, .aviso, .no-imprimir, thead, tr:not(.a-imprimir) { display:none !important; }
+    main { padding:0; } .tarjeta { border:none; padding:0; margin:0; background:none; }
+    table, tbody, tr, td { display:block; border:none !important; padding:2px 0; background:none !important; box-shadow:none !important; }
+    .suave { color:#000; font-size:inherit; } a { color:#000; text-decoration:none; }
+  }
   @media (max-width:600px) { table.responsiva thead { display:none; } table.responsiva td { display:block; border:none; padding:4px 0; } table.responsiva tr { display:block; border-bottom:1px solid var(--borde); padding:8px 0; } }
 </style>
 </head>

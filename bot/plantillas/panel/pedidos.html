@@ -1,42 +1,18 @@
 {% extends "panel/base.html" %}
 {% block titulo %}Pedidos{% endblock %}
 {% block contenido %}
-<div class="tarjeta fila" style="justify-content:space-between;align-items:center">
-  <span>{{ "⏸️ Bot en PAUSA: no toma pedidos nuevos" if pausado else "▶️ El bot está tomando pedidos" }}</span>
-  <form method="post" action="{{ url_for('panel.pausa') }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="{{ 'principal' if pausado }}">{{ "Reanudar" if pausado else "Pausar" }}</button>
-  </form>
+<div id="sin-conexion" class="barra barra-peligro no-imprimir" hidden>⚠️ Sin conexión con el servidor: aquí no aparecerán pedidos nuevos. Revisa el internet y el WhatsApp del dueño.</div>
+<div id="alerta" class="barra barra-alerta no-imprimir" hidden>
+  <span id="alerta-texto"></span>
+  <button type="button" id="entendido">Entendido</button>
 </div>
-
-<div class="tarjeta">
-  <h1>Pedidos por atender</h1>
-  {% if not pedidos %}<p class="suave">No hay pedidos por atender.</p>{% else %}
-  <table class="responsiva">
-    <thead><tr><th>#</th><th>Cliente y entrega</th><th>Pedido</th><th>Pago</th><th></th></tr></thead>
-    {% for p in pedidos %}
-    <tr>
-      <td><strong>#{{ p.id }}</strong></td>
-      <td>{{ p.nombre }}<br><span class="suave">{{ p.telefono }}<br>{{ p.zona }}, {{ p.direccion }}</span>
-        {% if p.ubicacion %}<br><a href="https://maps.google.com/?q={{ p.ubicacion }}" rel="noopener noreferrer" target="_blank">📍 Ver mapa</a>{% endif %}</td>
-      <td>{% for it in p["items"] | fromjson %}{{ it.cantidad }} × {{ it.nombre }}<br>{% endfor %}
-        {% if p.notas %}<span class="suave">📝 {{ p.notas }}</span>{% endif %}</td>
-      <td>{{ plata(p.total) }}<br><span class="suave">{{ nombre_metodo.get(p.metodo_pago, p.metodo_pago) }}<br>{{ nombre_estado.get(p.estado_pago, p.estado_pago) }}{% if p.entrega %} · {{ nombre_entrega.get(p.entrega, p.entrega) }}{% endif %}</span></td>
-      <td><div class="fila">
-        {% for accion in acciones if accion == "cancelar"
-             or (accion in ("pagado", "rechazar") and p.estado_pago in esperando_pago)
-             or (accion == "salio" and p.estado_pago in vendido and not p.entrega) %}
-        <form method="post" action="{{ url_for('panel.accion_pedido', pedido_id=p.id, accion=accion) }}">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="{{ 'peligro' if accion in ('rechazar', 'cancelar') }}">{{ {"pagado": "✅ Pagado", "rechazar": "Rechazar pago", "salio": "🛵 Salió", "cancelar": "Cancelar"}[accion] }}</button>
-        </form>
-        {% endfor %}
-      </div></td>
-    </tr>
-    {% endfor %}
-  </table>
-  {% endif %}
+<div id="sonido" class="barra no-imprimir" hidden>
+  <span>🔇 El sonido está apagado: toca el botón para oír los pedidos nuevos.</span>
+  <button type="button" id="activar-sonido" class="principal">Activar sonido</button>
 </div>
-
-<div class="tarjeta"><pre>{{ resumen | replace("*", "") }}</pre></div>
+<div id="mensajes" class="no-imprimir"></div>
+<div id="pedidos" data-vivo="{{ url_for('panel.pedidos_vivo') }}" data-negocio="{{ session.negocio_id }}">
+  {% include "panel/_pedidos.html" %}
+</div>
+<script src="{{ url_for('panel.static', filename='pedidos.js') }}"></script>
 {% endblock %}

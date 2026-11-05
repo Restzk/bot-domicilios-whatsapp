@@ -19,13 +19,15 @@ import secrets
 from datetime import timedelta
 from functools import wraps
 
-from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for)
+from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, session,
+                   url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import config, db, dueno, negocios, pagos, whatsapp
 from .calculos import plata
 
-bp = Blueprint("panel", __name__, url_prefix="/panel", template_folder="plantillas")
+bp = Blueprint("panel", __name__, url_prefix="/panel", template_folder="plantillas",
+               static_folder="estaticos", static_url_path="/estaticos")
 VENTANA_INTENTOS = 15 * 60     # los intentos fallidos se cuentan en esta ventana (segundos)
 INTENTOS_MAX_IP = 5            # por dirección IP: frena a quien prueba claves desde un lugar
 INTENTOS_MAX_NEGOCIO = 10      # por negocio: frena a quien ataca un restaurante desde muchas IP
@@ -150,14 +152,34 @@ def salir():
 
 
 # ---------------------------------------------------------------- pedidos
+def _datos_pedidos(negocio_id, negocio):
+    return dict(negocio=negocio, pedidos=db.pedidos_por_atender(negocio_id, 50),
+                pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
+                acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO,
+                nombre_metodo=NOMBRE_METODO, nombre_estado=NOMBRE_ESTADO, nombre_entrega=NOMBRE_ENTREGA)
+
+
+def _responder(mensaje):
+    """La pantalla en vivo recibe el mensaje sin recargar, porque recargar apagaría el sonido de los pedidos."""
+    if request.headers.get("X-Panel-Vivo"):
+        return jsonify(mensaje=mensaje)
+    flash(mensaje)
+    return redirect(url_for("panel.inicio"))
+
+
 @bp.get("/")
 @requiere_entrar
 def inicio(negocio_id, negocio):
     pagos.expirar_pedidos_vencidos()  # que no aparezcan como pendientes links que ya vencieron
-    return render_template("panel/pedidos.html", negocio=negocio, pedidos=db.pedidos_por_atender(negocio_id, 50),
-                           pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
-                           acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO,
-                           nombre_metodo=NOMBRE_METODO, nombre_estado=NOMBRE_ESTADO, nombre_entrega=NOMBRE_ENTREGA)
+    return render_template("panel/pedidos.html", **_datos_pedidos(negocio_id, negocio))
+
+
+@bp.get("/pedidos/vivo")
+@requiere_entrar
+def pedidos_vivo(negocio_id, negocio):
+    """Lo que la pantalla de pedidos pide cada pocos segundos para mostrar lo nuevo sin recargar."""
+    pagos.expirar_si_toca()  # aquí no en cada consulta: esto se llama muy seguido y revisa todos los negocios
+    return render_template("panel/_pedidos.html", **_datos_pedidos(negocio_id, negocio))
 
 
 @bp.post("/pedidos/<int:pedido_id>/<accion>")
@@ -171,8 +193,7 @@ def accion_pedido(negocio_id, negocio, pedido_id, accion):
         abort(404)
     respuesta, avisos = resultado
     dueno.enviar_avisos(negocio, avisos)
-    flash(respuesta)
-    return redirect(url_for("panel.inicio"))
+    return _responder(respuesta)
 
 
 @bp.post("/pausa")
@@ -180,8 +201,7 @@ def accion_pedido(negocio_id, negocio, pedido_id, accion):
 def pausa(negocio_id, negocio):
     pausado = not db.esta_pausado(negocio_id)
     db.pausar(negocio_id, pausado)
-    flash("⏸️ Bot en pausa: no toma pedidos nuevos." if pausado else "▶️ El bot vuelve a tomar pedidos.")
-    return redirect(url_for("panel.inicio"))
+    return _responder("⏸️ Bot en pausa: no toma pedidos nuevos." if pausado else "▶️ El bot vuelve a tomar pedidos.")
 
 
 # ---------------------------------------------------------------- menú
