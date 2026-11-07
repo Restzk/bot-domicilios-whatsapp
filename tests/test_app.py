@@ -31,7 +31,7 @@ class TestServidor(unittest.TestCase):
 
     def test_salud_y_verificacion_de_meta(self):
         self.assertEqual(self.c.get("/salud").status_code, 200)
-        ok = self.c.get("/webhook?hub.mode=subscribe&hub.verify_token=mi_token_secreto&hub.challenge=abc")
+        ok = self.c.get("/webhook?hub.mode=subscribe&hub.verify_token=mi_token_secreto_de_pruebas_largo_y_aleatorio&hub.challenge=abc")
         self.assertEqual((ok.status_code, ok.get_data(as_text=True)), (200, "abc"))
         self.assertTrue(ok.content_type.startswith("text/plain"))  # nunca como página web
         self.assertEqual(self.c.get("/webhook?hub.mode=subscribe&hub.verify_token=malo").status_code, 403)

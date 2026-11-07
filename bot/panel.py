@@ -13,9 +13,11 @@ Sin PANEL_SECRET_KEY el panel queda apagado.
 """
 import copy
 import json
+import logging
 import os
 import re
 import secrets
+import time
 from datetime import timedelta
 from functools import wraps
 
@@ -26,6 +28,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import config, db, dueno, negocios, pagos, whatsapp
 from .calculos import plata
 
+log = logging.getLogger("domicilios")
+SESION_MAXIMA = 16 * 3600  # segundos: la pantalla en vivo mantiene viva la sesión, pero al terminar el turno se cierra
 bp = Blueprint("panel", __name__, url_prefix="/panel", template_folder="plantillas",
                static_folder="estaticos", static_url_path="/estaticos")
 VENTANA_INTENTOS = 15 * 60     # los intentos fallidos se cuentan en esta ventana (segundos)
@@ -45,8 +49,13 @@ _HASH_FALSO = generate_password_hash(secrets.token_urlsafe(16))  # para negocios
 
 def registrar(app):
     """Conecta el panel a la app de Flask con una configuración de cookies segura."""
+    secreto = os.environ.get("PANEL_SECRET_KEY")
+    if config.secreto_debil(secreto):
+        log.error("PANEL_SECRET_KEY falta o es débil (mínimo %s caracteres aleatorios): el panel queda apagado.",
+                  config.MIN_SECRETO)
+        secreto = None
     app.config.update(
-        SECRET_KEY=os.environ.get("PANEL_SECRET_KEY"),
+        SECRET_KEY=secreto,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("PANEL_COOKIE_SEGURA", "1") == "1",
@@ -59,7 +68,7 @@ def registrar(app):
 @bp.before_request
 def antes():
     if not current_app.config.get("SECRET_KEY"):
-        return "Panel desactivado: falta la variable PANEL_SECRET_KEY.", 503
+        return "Panel desactivado: falta la variable PANEL_SECRET_KEY o es demasiado corta.", 503
     negocios.refrescar()
     if request.method == "POST":
         enviado = request.form.get("csrf", "")
@@ -105,7 +114,9 @@ def requiere_entrar(vista):
         # Un negocio sin clave nunca entra (huella vacía), salvo el de la demostración con DEMO=1.
         clave_ok = huella is not None and huella == _huella(db.clave_panel(negocio_id))
         es_demo = session.get("demo") is True and negocio_id == "demo" and os.environ.get("DEMO") == "1"
-        if negocio_id not in config.NEGOCIOS or not (clave_ok or es_demo):
+        # Aunque la pantalla siga abierta, la sesión dura como mucho SESION_MAXIMA desde que se puso la clave
+        vigente = time.time() - session.get("inicio", 0) < SESION_MAXIMA
+        if negocio_id not in config.NEGOCIOS or not ((clave_ok and vigente) or es_demo):
             session.clear()
             return redirect(url_for("panel.entrar"))
         return vista(negocio_id, config.NEGOCIOS[negocio_id], *args, **kwargs)
@@ -138,6 +149,7 @@ def entrar():
             session.permanent = True
             session["negocio_id"] = negocio_id
             session["huella"] = _huella(clave_hash)
+            session["inicio"] = time.time()
             session["csrf"] = secrets.token_urlsafe(32)
             return redirect(url_for("panel.inicio"))
         db.registrar_intento_fallido(clave_ip, clave_negocio)
@@ -286,6 +298,8 @@ def datos_negocio(negocio_id, negocio):
                 flash(e)
         else:
             negocios.guardar(negocio_id, nuevo)
+            if nuevo["dueno_telefono"] != negocio.get("dueno_telefono"):
+                db.bloquear_dueno(negocio_id)  # el número nuevo también tiene que poner el PIN
             flash("✅ Datos guardados.")
         return redirect(url_for("panel.datos_negocio"))
     return render_template("panel/negocio.html", negocio=negocio, dias=config.DIAS, config_tiempo=config.TIEMPO_ENTREGA)

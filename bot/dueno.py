@@ -14,15 +14,28 @@ Es un panel por WhatsApp (el panel web de panel.py usa estas mismas funciones):
   pausa / reanudar  dejar de tomar pedidos nuevos / volver a tomarlos
   ayuda             esta lista
 Solo se aceptan desde el teléfono del dueño. El número de quien escribe es confiable porque
-app.py verifica la firma de Meta en cada aviso.
+app.py verifica la firma de Meta en cada aviso. Pero el número no prueba que sea el dueño (un celular perdido
+o una cuenta de WhatsApp robada), así que por WhatsApp los comandos piden además un PIN:
+  pin 123456        abre los comandos por HORAS_DESBLOQUEO horas (el PIN lo crea: python admin.py pin <negocio>)
+  bloquear          los cierra ya
 """
 import json
 import re
 from collections import Counter
 from datetime import timedelta, timezone
 
+from werkzeug.security import check_password_hash
+
 from . import cola, config, db, horario, notificaciones, pagos, textos, whatsapp
 from .calculos import plata
+
+PIN = re.compile(r"pin ([0-9]{6,8})")
+HORAS_DESBLOQUEO = 12
+INTENTOS_MAX_PIN = 5          # en VENTANA_PIN: 6 dígitos y 5 intentos cada 15 minutos hacen inviable adivinarlo
+VENTANA_PIN = 15 * 60
+COMANDOS_SIMPLES = ("ayuda", "comandos", "pedidos", "menu", "pausa", "reanudar")
+RESUMEN = re.compile(r"resumen(?: (hoy|semana|mes))?")
+ACCION = re.compile(r"(pagado|rechazar|salio|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})")
 
 AYUDA = ("🔧 *Comandos del dueño*\n"
          "*pedidos* - lo que hay por atender\n"
@@ -49,10 +62,52 @@ def es_dueno(negocio, telefono):
     return bool(negocio.get("dueno_telefono")) and telefono == negocio["dueno_telefono"]
 
 
+def mensaje_bloqueado(negocio_id):
+    if db.pin_dueno(negocio_id) is None:
+        return ("🔒 Este negocio todavía no tiene PIN para los comandos. "
+                f"Pídele al administrador del bot que lo cree con: python admin.py pin {negocio_id}")
+    return (f"🔒 Por seguridad, primero escribe *pin* y tu PIN (ej: pin 123456). "
+            f"Los comandos quedan activos {HORAS_DESBLOQUEO} horas.")
+
+
+def desbloquear(negocio_id, texto):
+    """Respuesta si el texto es "pin ..." o "bloquear"; None si es otra cosa."""
+    t = " ".join(texto.lower().split())
+    if t == "bloquear":
+        db.bloquear_dueno(negocio_id)
+        return "🔒 Listo: los comandos quedan cerrados hasta que vuelvas a escribir tu PIN."
+    m = PIN.fullmatch(t)
+    if not m:
+        return None
+    intentos = f"pin:{negocio_id}"
+    if db.intentos_fallidos(intentos, VENTANA_PIN) >= INTENTOS_MAX_PIN:
+        return "🔒 Demasiados intentos. Espera 15 minutos."
+    pin_hash = db.pin_dueno(negocio_id)
+    if pin_hash is None:
+        return mensaje_bloqueado(negocio_id)
+    if not check_password_hash(pin_hash, m.group(1)):
+        db.registrar_intento_fallido(intentos)
+        return "❌ PIN incorrecto."
+    db.borrar_intentos(intentos)
+    db.desbloquear_dueno(negocio_id, HORAS_DESBLOQUEO)
+    return (f"🔓 Listo: tus comandos quedan activos {HORAS_DESBLOQUEO} horas (escribe *bloquear* para cerrarlos "
+            "antes). Por seguridad, borra de este chat el mensaje con tu PIN.")
+
+
+def _normalizar(texto):
+    return " ".join(texto.lower().split()).replace("salió", "salio").replace("menú", "menu")
+
+
+def es_comando(texto):
+    """True si manejar() lo trataría como comando. Sirve para pedir el PIN ANTES de ejecutar nada."""
+    t = _normalizar(texto)
+    return t in COMANDOS_SIMPLES or bool(RESUMEN.fullmatch(t) or ACCION.fullmatch(t))
+
+
 def manejar(negocio_id, negocio, texto, ahora=None):
     """Devuelve (respuesta_al_dueno, [(telefono_cliente, mensaje), ...]) si el texto es un comando,
     o None si no lo es (y entonces se trata como un mensaje de cliente normal)."""
-    t = " ".join(texto.lower().split()).replace("salió", "salio").replace("menú", "menu")
+    t = _normalizar(texto)
     if t in ("ayuda", "comandos"):
         return AYUDA, []
     if t == "pedidos":
@@ -60,7 +115,7 @@ def manejar(negocio_id, negocio, texto, ahora=None):
         return _listar(negocio_id), []
     if t == "menu":
         return "Así ven el menú tus clientes:\n\n" + textos.texto_menu(negocio, db.agotados(negocio_id)), []
-    m = re.fullmatch(r"resumen(?: (hoy|semana|mes))?", t)
+    m = RESUMEN.fullmatch(t)
     if m:
         pagos.expirar_pedidos_vencidos()
         return resumen(negocio_id, negocio, m.group(1) or "hoy", ahora), []
@@ -70,7 +125,7 @@ def manejar(negocio_id, negocio, texto, ahora=None):
     if t == "reanudar":
         db.pausar(negocio_id, False)
         return "▶️ Listo: vuelvo a tomar pedidos.", []
-    m = re.fullmatch(r"(pagado|rechazar|salio|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})", t)
+    m = ACCION.fullmatch(t)
     if not m:
         return None
     accion, numero = m.group(1), int(m.group(2))

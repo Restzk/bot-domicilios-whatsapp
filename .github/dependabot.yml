@@ -1,0 +1,14 @@
+# Dependabot revisa cada semana si hay versiones nuevas (sobre todo parches de seguridad) de las librerías de
+# requirements.txt y de las acciones de GitHub, y abre una propuesta de cambio (pull request) con la versión nueva.
+# Las pruebas corren solas en esa propuesta: si salen en verde, se puede aceptar.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

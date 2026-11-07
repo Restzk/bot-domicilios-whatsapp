@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import logging
 import os
+import time
 
 from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -14,6 +15,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from bot import antispam, cola, config, db, dueno, flujo, negocios, pagos, panel, tareas, textos, whatsapp
 
 log = logging.getLogger("domicilios")
+MAX_ANTIGUEDAD = 2 * 24 * 3600  # segundos: lo mismo que se recuerdan los ids de mensaje
 
 
 def firma_meta_valida(cuerpo, header, secreto):
@@ -26,9 +28,22 @@ def firma_meta_valida(cuerpo, header, secreto):
     return hmac.compare_digest(esperado, header[len("sha256="):])
 
 
+def mensaje_viejo(msg, ahora=None):
+    """Los ids de mensaje se guardan 2 días (db.mensaje_nuevo). Un aviso más viejo que eso podría ser uno
+    capturado y reenviado (replay): se ignora en vez de responderlo como si fuera nuevo."""
+    try:
+        enviado = int(msg.get("timestamp") or 0)
+    except (TypeError, ValueError):
+        return True
+    return bool(enviado) and (ahora or time.time()) - enviado > MAX_ANTIGUEDAD
+
+
 def procesar_mensaje(phone_id, negocio_id, msg):
     negocio = config.NEGOCIOS[negocio_id]
     telefono, tipo = msg["from"], msg["type"]
+    if mensaje_viejo(msg):
+        log.warning("Mensaje de hace más de 2 días de %s: se ignora", whatsapp.telefono_oculto(telefono))
+        return
     if not db.mensaje_nuevo(msg["id"], telefono):
         return  # Meta reenvió un mensaje que ya respondimos
     soy_dueno = dueno.es_dueno(negocio, telefono)
@@ -36,6 +51,15 @@ def procesar_mensaje(phone_id, negocio_id, msg):
         log.warning("Demasiados mensajes de %s: se ignoran por ahora", whatsapp.telefono_oculto(telefono))
         return
     if soy_dueno and tipo == "text":
+        # Que el mensaje venga del número del dueño no prueba que lo escriba el dueño (celular perdido o cuenta
+        # robada): los comandos piden además su PIN, y quedan activos solo unas horas
+        respuesta = dueno.desbloquear(negocio_id, msg["text"]["body"])
+        if respuesta:
+            whatsapp.enviar(phone_id, telefono, respuesta)
+            return
+        if dueno.es_comando(msg["text"]["body"]) and not db.dueno_desbloqueado(negocio_id):
+            whatsapp.enviar(phone_id, telefono, dueno.mensaje_bloqueado(negocio_id))  # sin ejecutar nada
+            return
         resultado = dueno.manejar(negocio_id, negocio, msg["text"]["body"])
         if resultado:
             respuesta, avisos = resultado
@@ -72,8 +96,12 @@ def crear_app():
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxies, x_proto=proxies)
     VERIFY = os.environ.get("VERIFY_TOKEN")
     APP_SECRET = os.environ.get("META_APP_SECRET")
-    if not VERIFY or not APP_SECRET:
-        log.warning("Faltan VERIFY_TOKEN o META_APP_SECRET: el webhook de WhatsApp rechazará todo.")
+    if config.secreto_debil(VERIFY):
+        log.error("VERIFY_TOKEN falta o es débil (mínimo %s caracteres aleatorios): Meta no podrá verificar el webhook.",
+                  config.MIN_SECRETO)
+        VERIFY = None
+    if not APP_SECRET:
+        log.warning("Falta META_APP_SECRET: el webhook de WhatsApp rechazará todo.")
 
     @app.get("/salud")  # para que el hosting o un monitor compruebe que el bot está vivo
     def salud():

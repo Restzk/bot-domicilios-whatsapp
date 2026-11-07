@@ -17,6 +17,15 @@ TIEMPO_ENTREGA = "40 minutos"
 SESION_MINUTOS = 180  # una conversación sin mensajes por este tiempo se descarta
 CHECKOUT_WOMPI = "https://checkout.wompi.co/p/"  # confirma esta URL en el panel de Wompi
 
+MIN_SECRETO = 32  # caracteres mínimos de VERIFY_TOKEN y PANEL_SECRET_KEY
+
+
+def secreto_debil(valor):
+    """True si una llave que eliges tú es corta o se quedó con el texto de ejemplo del .env.example.
+    Con PANEL_SECRET_KEY débil, alguien podría fabricar la cookie de sesión y entrar al panel sin clave."""
+    return not valor or len(valor) < MIN_SECRETO or "pon-aqui" in valor
+
+
 SALUDOS = ("hola", "menu", "menú", "reiniciar")
 DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 NOMBRE_PAGO = {

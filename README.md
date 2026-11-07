@@ -53,8 +53,18 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 
 - Cada aviso de Meta se verifica con su firma HMAC (`X-Hub-Signature-256`) y cada aviso de Wompi con su checksum.
 - Mensajes reenviados por Meta no se procesan dos veces; anti-spam: se ignoran los mensajes de un número que manda más de 8 en 10 segundos o más de 20 por minuto (también en la demostración; el dueño no tiene límite).
-- Los comandos del dueño solo se aceptan desde su número, y solo sobre pedidos de su propio negocio.
+- Los comandos del dueño solo se aceptan desde su número, y solo sobre pedidos de su propio negocio. Como el
+  número no prueba que sea el dueño (celular perdido o WhatsApp robado), además piden un **PIN** (`pin 123456`)
+  que los abre por 12 horas, con bloqueo tras 5 intentos fallidos. Lo crea `python admin.py pin <negocio>`.
+- Se ignoran los avisos de Meta con más de 2 días (un aviso capturado y reenviado no se procesa).
 - Límites de tamaño en todos los textos del cliente; consultas SQL siempre parametrizadas.
+- No se aceptan enlaces en el nombre, la dirección ni las notas del cliente: le llegan al dueño desde el número
+  del bot y servirían para hacer phishing.
+- `VERIFY_TOKEN` y `PANEL_SECRET_KEY` deben tener al menos 32 caracteres aleatorios: si son cortas o se quedaron
+  con el texto de ejemplo, el webhook no se verifica y el panel no arranca (una `PANEL_SECRET_KEY` débil permitiría
+  fabricar la cookie y entrar al panel sin clave). La sesión del panel dura como máximo 16 horas.
+- Los avisos con datos de clientes no se escriben en los logs del hosting.
+- GitHub revisa las librerías en cada subida (`pip-audit`) y Dependabot propone cada semana las versiones nuevas.
 - Llaves solo en variables de entorno / archivo `.env` (que no se sube al repositorio). La base de datos con datos
   de clientes (`*.db`) tampoco se sube. Las llaves de Wompi nunca se guardan en la base.
 - Panel web: claves guardadas como hash, bloqueo tras 5 intentos fallidos, cookie firmada solo por HTTPS,
@@ -158,12 +168,18 @@ SQLite y para la cola en memoria (con varios procesos, cada uno tendría su prop
    `/salud` responde error si el bot está caído **o si la copia de seguridad lleva más de 2 días sin hacerse**,
    así te enteras de los dos problemas con una sola alerta.
 7. **Restaurantes**: entra al servidor (Render: "Shell") y usa `python admin.py` (ver abajo).
+8. **Llaves**: crea `VERIFY_TOKEN` y `PANEL_SECRET_KEY` con
+   `python -c "import secrets; print(secrets.token_urlsafe(32))"` (una distinta para cada una). Para WhatsApp usa
+   un token de **usuario del sistema** con solo los permisos `whatsapp_business_messaging` y
+   `whatsapp_business_management`, nunca el de tu cuenta personal. Cámbialo (y las llaves de Wompi) cada pocos meses
+   y de inmediato si crees que alguien lo vio: se reemplaza en las variables del hosting sin tocar código.
 
 ## Agregar un restaurante (sin tocar código)
 
 ```
 python admin.py nuevo pizzeria-sol "Pizzería El Sol"     crea el negocio con datos de ejemplo
 python admin.py clave pizzeria-sol                       crea la clave de su panel web
+python admin.py pin pizzeria-sol                         crea el PIN de sus comandos por WhatsApp
 python admin.py telefono pizzeria-sol 1234567890         conecta su número de WhatsApp (phone_id de Meta)
 python admin.py exportar pizzeria-sol > sol.json         (opcional) revisar o editar toda su configuración
 python admin.py importar pizzeria-sol sol.json           (opcional) aplicar un JSON editado

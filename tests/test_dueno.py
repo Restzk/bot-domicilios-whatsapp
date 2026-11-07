@@ -1,6 +1,8 @@
 import unittest
 from unittest import mock
 
+from werkzeug.security import generate_password_hash
+
 from app import crear_app
 from bot import db, flujo
 from tests.test_app import mensaje_de_meta, firmado
@@ -18,6 +20,8 @@ def del_dueno(texto):
 class TestComandosDelDueno(unittest.TestCase):
     def setUp(self):
         self.c = crear_app().test_client()
+        db.guardar_pin_dueno("don-mario", generate_password_hash("482915"))
+        db.desbloquear_dueno("don-mario", 1)  # estas pruebas son de los comandos, no del PIN (ver test_seguridad)
 
     def enviados(self, texto):
         with mock.patch("bot.whatsapp.enviar") as enviar:

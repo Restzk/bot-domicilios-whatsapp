@@ -131,6 +131,12 @@ def iniciar_db():
                 ultima       TEXT NOT NULL       -- fecha (YYYY-MM-DD) de la última vez que se hizo
             )""")
         con.execute("""
+            CREATE TABLE IF NOT EXISTS pin_dueno (
+                negocio_id          TEXT PRIMARY KEY,
+                pin_hash            TEXT NOT NULL,   -- nunca el PIN en texto: solo su hash
+                desbloqueado_hasta  TEXT             -- hasta cuándo valen los comandos sin volver a pedir el PIN
+            )""")
+        con.execute("""
             CREATE TABLE IF NOT EXISTS pide_persona (
                 id           INTEGER PRIMARY KEY AUTOINCREMENT,
                 negocio_id   TEXT NOT NULL,
@@ -286,6 +292,39 @@ def intentos_fallidos(clave, segundos):
 def borrar_intentos(*claves):
     with db() as con:
         con.executemany("DELETE FROM intentos_panel WHERE clave=?", [(c,) for c in claves])
+
+
+# ---------------------------------------------------------------- PIN de los comandos del dueño
+def guardar_pin_dueno(negocio_id, pin_hash):
+    """Crea o cambia el PIN. Cambiarlo cierra el acceso abierto con el PIN anterior."""
+    with db() as con:
+        con.execute("INSERT INTO pin_dueno (negocio_id, pin_hash, desbloqueado_hasta) VALUES (?, ?, NULL) "
+                    "ON CONFLICT(negocio_id) DO UPDATE SET pin_hash=excluded.pin_hash, desbloqueado_hasta=NULL",
+                    (negocio_id, pin_hash))
+
+
+def pin_dueno(negocio_id):
+    """El hash del PIN de este negocio, o None si no tiene."""
+    with db() as con:
+        fila = con.execute("SELECT pin_hash FROM pin_dueno WHERE negocio_id=?", (negocio_id,)).fetchone()
+    return fila["pin_hash"] if fila else None
+
+
+def desbloquear_dueno(negocio_id, horas):
+    with db() as con:
+        con.execute("UPDATE pin_dueno SET desbloqueado_hasta=? WHERE negocio_id=?",
+                    (hace_utc(hours=-horas), negocio_id))
+
+
+def bloquear_dueno(negocio_id):
+    with db() as con:
+        con.execute("UPDATE pin_dueno SET desbloqueado_hasta=NULL WHERE negocio_id=?", (negocio_id,))
+
+
+def dueno_desbloqueado(negocio_id):
+    with db() as con:
+        fila = con.execute("SELECT desbloqueado_hasta FROM pin_dueno WHERE negocio_id=?", (negocio_id,)).fetchone()
+    return bool(fila and fila["desbloqueado_hasta"] and fila["desbloqueado_hasta"] > ahora_utc())
 
 
 # ---------------------------------------------------------------- tareas diarias

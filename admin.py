@@ -4,6 +4,7 @@ ADMIN: tareas del dueño del bot (tú), desde la terminal.
   python admin.py nuevo pizzeria-sol "Pizzería El Sol"
                                                    crea un restaurante con datos de ejemplo
   python admin.py clave pizzeria-sol               crea o cambia la clave del panel web de ese restaurante
+  python admin.py pin pizzeria-sol                 crea o cambia el PIN de los comandos del dueño por WhatsApp
   python admin.py telefono pizzeria-sol 1234567890 conecta su número de WhatsApp (el "phone_id" que da Meta)
   python admin.py exportar pizzeria-sol            imprime su configuración (JSON) para revisarla o editarla
   python admin.py importar pizzeria-sol datos.json reemplaza su configuración por la de un archivo JSON
@@ -38,7 +39,7 @@ def nuevo(negocio_id, nombre):
     print(f"Creado {negocio_id}. Variables de entorno de Wompi: {datos['prefijo_env']}_WOMPI_PUBLIC, "
           f"{datos['prefijo_env']}_WOMPI_INTEGRITY, {datos['prefijo_env']}_WOMPI_EVENTS")
     print(f"URL de eventos para Wompi: https://TU-DOMINIO/webhook-pagos/{negocio_id}")
-    print(f"Siguiente paso: python admin.py clave {negocio_id}")
+    print(f"Siguientes pasos: python admin.py clave {negocio_id}   y   python admin.py pin {negocio_id}")
 
 
 def clave(negocio_id):
@@ -51,6 +52,18 @@ def clave(negocio_id):
         sys.exit("No coinciden.")
     db.guardar_clave_panel(negocio_id, generate_password_hash(primera))
     print("Listo. Entrega la clave al restaurante por un canal privado.")
+
+
+def pin(negocio_id):
+    if negocio_id not in config.NEGOCIOS:
+        sys.exit(f"No existe el negocio {negocio_id}.")
+    primero = getpass.getpass(f"PIN nuevo para los comandos del dueño de {negocio_id} (6 a 8 números): ")
+    if not re.fullmatch(r"[0-9]{6,8}", primero) or len(set(primero)) < 3:
+        sys.exit("Deben ser de 6 a 8 números y no tan repetidos (nada de 111111).")
+    if getpass.getpass("Repítelo: ") != primero:
+        sys.exit("No coinciden.")
+    db.guardar_pin_dueno(negocio_id, generate_password_hash(primero))
+    print("Listo. Entrégale el PIN al dueño por un canal privado. Lo usa escribiéndole al bot: pin <su PIN>")
 
 
 def _dueno_del_numero(phone_id, excepto):
@@ -94,7 +107,8 @@ def importar(negocio_id, ruta):
 
 
 if __name__ == "__main__":
-    comandos = {"negocios": (listar, 0), "nuevo": (nuevo, 2), "clave": (clave, 1), "telefono": (telefono, 2),
+    comandos = {"negocios": (listar, 0), "nuevo": (nuevo, 2), "clave": (clave, 1), "pin": (pin, 1),
+                "telefono": (telefono, 2),
                 "exportar": (exportar, 1), "importar": (importar, 2)}
     if len(sys.argv) < 2 or sys.argv[1] not in comandos or len(sys.argv) - 2 != comandos[sys.argv[1]][1]:
         sys.exit(__doc__)

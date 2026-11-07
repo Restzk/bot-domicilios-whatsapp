@@ -29,6 +29,11 @@ PERSONA_EN_FRASE = re.compile(r"\b(asesora?|ayuda|reclamo|queja|humano|agente|ha
 PERSONA_EXACTA = re.compile(r"(un |una )?(asesora?|ayuda|reclamo|queja|humano|agente|persona)"
                             r"|hablar con (alguien|una persona|un asesor|una asesora)")
 TEXTO_LIBRE = ("NOMBRE", "DIRECCION", "CONFIRMAR")
+# El nombre, la dirección y las notas le llegan al dueño desde el número del bot: un enlace ahí parecería enviado
+# por el bot (phishing). Nadie necesita un enlace para pedir comida, así que no se aceptan.
+ENLACE = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(?:com|co|net|org|io|me|ly|gl|xyz|info|link|app|site|online|"
+                    r"store|shop|top|click|ru|cn|tk|biz|live|pro)\b(?:/|$|\s)", re.IGNORECASE)
+SIN_ENLACES = "🔒 Por seguridad no aceptamos enlaces aquí. Escríbelo sin el enlace, por favor."
 
 
 def nueva_sesion():
@@ -289,6 +294,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         nombre = " ".join(texto.split())  # sin saltos de línea ni espacios repetidos
         if len(nombre) < 2:
             return "Escribe tu nombre, por favor.", s
+        if ENLACE.search(nombre):
+            return SIN_ENLACES, s
         if len(nombre) > MAX_NOMBRE:
             return f"El nombre es muy largo (máximo {MAX_NOMBRE} letras).", s
         s["nombre"] = nombre.title()
@@ -317,6 +324,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return "La dirección parece muy corta. Incluye calle, número y alguna referencia.", s
         if len(direccion) > MAX_DIRECCION:
             return f"La dirección es muy larga (máximo {MAX_DIRECCION} caracteres).", s
+        if ENLACE.search(direccion):
+            return SIN_ENLACES, s
         s["direccion"] = direccion
         s["estado"] = "PAGO"
         return textos.texto_pagos(negocio), s
@@ -375,6 +384,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if len(nota) >= 3 and n is None:  # cualquier otro texto es una nota para la cocina
             if len(nota) > MAX_NOTAS:
                 return f"La nota es muy larga (máximo {MAX_NOTAS} caracteres). Escríbela más corta.", s
+            if ENLACE.search(nota):
+                return SIN_ENLACES, s
             s["notas"] = nota  # una nota nueva reemplaza la anterior (así se puede corregir)
             return "📝 Anoté tu nota.\n\n" + textos.texto_resumen(negocio, s), s
         return "Responde *SI* para confirmar o *NO* para cancelar.", s
@@ -413,6 +424,8 @@ def recibir_ubicacion(negocio_id, telefono, latitud, longitud, direccion=None):
     if ubicacion is None:
         return "No pude leer esa ubicación. Escribe tu dirección, por favor."
     direccion = " ".join((direccion or "").split())[:MAX_DIRECCION]
+    if ENLACE.search(direccion):  # el nombre del lugar lo escribe quien lo comparte: puede traer un enlace
+        direccion = ""
     negocio = config.NEGOCIOS[negocio_id]
 
     def procesar(s):
