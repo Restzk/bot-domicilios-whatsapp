@@ -373,7 +373,18 @@ class TestHablarConPersona(unittest.TestCase):
         n = negocio_de_prueba("hp-local", con_clave=False)
         self.assertNotIn("llama o escribe", hablar("hp-local", "c-1", ["asesor"]))
         negocios.guardar("hp-local", {**n, "telefono_local": "6015550123"})
-        self.assertIn("6015550123", hablar("hp-local", "c-2", ["asesor"]))
+        fijo = hablar("hp-local", "c-2", ["asesor"])
+        self.assertIn("llama al *6015550123*", fijo)
+        self.assertNotIn("wa.me", fijo)  # un fijo no se puede abrir como chat
+        negocios.guardar("hp-local", {**n, "telefono_local": "3001234567"})
+        self.assertIn("https://wa.me/573001234567", hablar("hp-local", "c-3", ["asesor"]))
+
+    def test_enlace_whatsapp(self):
+        from bot.textos import enlace_whatsapp
+        self.assertEqual(enlace_whatsapp("3001234567"), "https://wa.me/573001234567")
+        self.assertEqual(enlace_whatsapp("573001234567"), "https://wa.me/573001234567")
+        self.assertIsNone(enlace_whatsapp("6015550123"))
+        self.assertIsNone(enlace_whatsapp(None))
 
     def test_el_saludo_lo_menciona(self):
         self.assertIn("*asesor*", conversar("hp-saludo", ["hola"]))

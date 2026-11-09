@@ -122,12 +122,27 @@ def texto_aviso_privacidad(negocio):
             f"Escribe *borrar mis datos* cuando quieras.\n\n")
 
 
+def enlace_whatsapp(telefono):
+    """Enlace wa.me para abrir el chat con un celular de Colombia de un solo toque, o None si no es celular.
+    El panel guarda el teléfono solo con números: 3001234567 o 573001234567. Un fijo (601...) no tiene enlace."""
+    numero = "".join(c for c in str(telefono or "") if c.isdigit())
+    if len(numero) == 10 and numero.startswith("3"):
+        numero = "57" + numero
+    if len(numero) == 12 and numero.startswith("573"):
+        return f"https://wa.me/{numero}"
+    return None
+
+
 def texto_persona(negocio, abierto, pidiendo):
     """Respuesta cuando el cliente pide hablar con una persona. pidiendo: va en medio de un pedido."""
     cuando = "lo antes posible" if abierto else "cuando abramos"
     lineas = [f"👤 Ya le avisamos a {negocio['nombre']}: una persona te contactará {cuando} a este número."]
     if negocio.get("telefono_local"):
-        lineas.append(f"Si prefieres, llama o escribe al *{negocio['telefono_local']}*.")
+        enlace = enlace_whatsapp(negocio["telefono_local"])
+        if enlace:  # celular: un toque abre el chat, sin tener que guardar el número
+            lineas.append(f"Si prefieres, toca aquí para escribirle directo al local:\n{enlace}")
+        else:       # fijo: WhatsApp lo muestra como número para llamar
+            lineas.append(f"Si prefieres, llama al *{negocio['telefono_local']}*.")
     if pidiendo:
         lineas.append("Tu pedido sigue aquí: responde a la última pregunta cuando quieras seguir.")
     return "\n\n".join(lineas)
