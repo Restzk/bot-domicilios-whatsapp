@@ -31,8 +31,14 @@ PERSONA_EXACTA = re.compile(r"(un |una )?(asesora?|ayuda|reclamo|queja|humano|ag
 TEXTO_LIBRE = ("NOMBRE", "DIRECCION", "CONFIRMAR")
 # El nombre, la dirección y las notas le llegan al dueño desde el número del bot: un enlace ahí parecería enviado
 # por el bot (phishing). Nadie necesita un enlace para pedir comida, así que no se aceptan.
-ENLACE = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(?:com|co|net|org|io|me|ly|gl|xyz|info|link|app|site|online|"
-                    r"store|shop|top|click|ru|cn|tk|biz|live|pro)\b(?:/|$|\s)", re.IGNORECASE)
+# La terminación cuenta si después NO sigue otra letra o número: así también caen nequi.com.ar (le sigue un punto),
+# "nequi.com, ya" (una coma) y "(nequi.co)". Incluye terminaciones de países vecinos y otras muy usadas en estafas.
+# Se dejan fuera las de 2 letras que son palabras comunes en español (es, la, el, de, do) para no bloquear direcciones
+# como "Urb.La Floresta". Es una lista negra: si aparece una terminación nueva que se cuele, se agrega aquí.
+ENLACE = re.compile(
+    r"https?://|www\.|\b[a-z0-9-]+\.(?:com|co|net|org|io|me|ly|gl|xyz|info|link|app|site|online|store|shop|top|click"
+    r"|ru|cn|tk|biz|live|pro|lat|vip|fun|icu|lol|club|bet|win|pw|cyou|sbs|cfd|ink|work"
+    r"|ar|mx|pe|cl|ec|ve|bo|py|uy|br|us|uk|tv|ai|cc|ws|gt|hn|sv|ni|cr|pa|cu|pr)(?![a-z0-9-])", re.IGNORECASE)
 SIN_ENLACES = "🔒 Por seguridad no aceptamos enlaces aquí. Escríbelo sin el enlace, por favor."
 
 

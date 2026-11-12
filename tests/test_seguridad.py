@@ -152,8 +152,17 @@ class TestEnlaces(unittest.TestCase):
         self.assertNotIn("notas", db.cargar_sesion("don-mario", "s-link-3"))
 
     def test_direcciones_normales_si_pasan(self):
-        for direccion in ("Calle 10 #5-20 apto 301", "Cra. 7 No. 45.12, torre B", "Av. Boyacá 12-30"):
+        for direccion in ("Calle 10 #5-20 apto 301", "Cra. 7 No. 45.12, torre B", "Av. Boyacá 12-30",
+                          "Av.El Dorado 68-20", "Urb.La Floresta casa 3", "Apto.301", "Cra.15 #4-20", "Mz.B casa 4",
+                          "Calle 5 sur No.42", "Cl.De la Paz", "sin cebolla.es para mi hijo", "Ma.José", "Sta.Fe"):
             self.assertIsNone(flujo.ENLACE.search(direccion), direccion)
+
+    def test_enlaces_disfrazados_tambien_se_bloquean(self):
+        # Encontrados probando el bot como atacante: antes se colaban porque a la terminación le seguía un punto,
+        # una coma o un paréntesis, o porque era de otro país
+        for trampa in ("nequi.com.shop.mx", "nequi.com.ar", "NEQUI.COM.AR", "pagos-nequi.mx", "nequi.pe/pago",
+                       "Entra a nequi.com, ya", "nequi.com.", "(nequi.co)", "premio.lat", "gana.vip/x"):
+            self.assertIsNotNone(flujo.ENLACE.search(trampa), trampa)
 
     def test_la_ubicacion_con_enlace_en_el_nombre_lo_descarta(self):
         conversar("s-link-4", ["hola", "1", "2", "0", "ana", "1"])
