@@ -9,10 +9,12 @@ def enviar(texto):
 def llegar_al_nombre():
     requests.post(URL_REINICIAR)        # deja la demo limpia
     enviar('hola')                      # y usa enviar() para cada paso
-    enviar('lista:categoria:1')
-    enviar('lista:producto:2')
-    enviar('3')
-    enviar('0')
+    enviar('lista:categoria:1')         # Hamburguesas
+    enviar('lista:producto:2')          # Hamburguesa doble queso
+    enviar('3')                         # cantidad
+    enviar('0')                         # sin adiciones (el bot pregunta "¿Le agregas algo?")
+    enviar('0')                         # terminar de elegir productos
+    enviar('2')                         # "no, gracias" a la bebida que sugiere el bot
 def probar_nombre(nombre):
     llegar_al_nombre()
     enviar(nombre)
