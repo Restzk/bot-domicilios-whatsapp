@@ -534,10 +534,11 @@ def devolver_beneficios():
             if not con.execute("UPDATE pedidos SET beneficio_devuelto=1 WHERE id=? AND beneficio_devuelto=0",
                                (p["id"],)).rowcount:
                 continue
-            if p["cupon"]:
+            # Solo se devuelve lo que de verdad se cobró: el uso del cupón únicamente si está anotado en ESTE pedido
+            if p["cupon"] and con.execute("DELETE FROM cupones_usados WHERE pedido_id=?", (p["id"],)).rowcount:
                 con.execute("UPDATE cupones SET usos=usos-1 WHERE negocio_id=? AND codigo=? AND usos>0",
                             (p["negocio_id"], p["cupon"]))
-                con.execute("DELETE FROM cupones_usados WHERE pedido_id=?", (p["id"],))
+            # (premio_sellos queda en 0 si no se pudieron volver a cobrar: ver _volver_a_cobrar_beneficios)
             if p["premio_sellos"] and not p["telefono"].startswith("borrado-"):
                 _sumar_sellos(con, p["negocio_id"], cliente_huella(p["negocio_id"], p["telefono"]), p["premio_sellos"])
 
@@ -564,7 +565,11 @@ def _volver_a_cobrar_beneficios(con, pedido):
     if pedido["premio_sellos"] and not pedido["telefono"].startswith("borrado-"):
         gastados = con.execute("UPDATE sellos SET cuenta=cuenta-? WHERE negocio_id=? AND cliente=? AND cuenta>=?",
                                (pedido["premio_sellos"], pedido["negocio_id"], huella, pedido["premio_sellos"])).rowcount
-        ok = ok and bool(gastados)
+        if not gastados:
+            # No se pudieron cobrar: se anota que este pedido NO gastó sellos, para que si luego se cancela no se
+            # le devuelvan sellos que nunca pagó (el descuento ya hecho queda a la vista en la columna "descuento")
+            con.execute("UPDATE pedidos SET premio_sellos=0 WHERE id=?", (pedido["id"],))
+            ok = False
     return ok
 
 

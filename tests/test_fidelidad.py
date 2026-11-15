@@ -279,12 +279,14 @@ class TestPagoTardioConDescuento(unittest.TestCase):
     se apruebe. Antes el cupón quedaba libre para usarlo otra vez; ahora se vuelve a gastar al aprobarse."""
 
     def setUp(self):
-        crear_negocio("fx-tarde", pagos={"link": {"minutos_expira": 30}})
+        crear_negocio("fx-tarde", pagos={"link": {"minutos_expira": 30}}, sellos_meta=1)
         with mock.patch.dict("os.environ", {"FX_TARDE_WOMPI_PUBLIC": "pub", "FX_TARDE_WOMPI_INTEGRITY": "integ",
                                             "FX_TARDE_WOMPI_EVENTS": "eventos"}):
             negocios.cargar()  # las llaves de Wompi se leen al cargar el negocio
-        with db.db() as con:
+        with db.db() as con:  # cada prueba empieza sin cupones, sellos ni pedidos de este negocio
             con.execute("DELETE FROM intentos_panel WHERE clave LIKE 'cupon:%'")
+            for tabla in ("cupones", "cupones_usados", "sellos", "pedidos", "sesiones"):
+                con.execute(f"DELETE FROM {tabla} WHERE negocio_id='fx-tarde'")
 
     def pagar(self, pedido, estado):
         from bot import pagos
@@ -292,10 +294,41 @@ class TestPagoTardioConDescuento(unittest.TestCase):
                                     f"tx-{estado}-{pedido['id']}", 1)
         return pagos.procesar_evento_pago("fx-tarde", evento)
 
-    def pedido_con_link(self, telefono, codigo):
-        hablar("fx-tarde", telefono, ["hola", "1", "1", "0", "0", "Ana", "1", "Calle 10 #5-20", "1",
-                                      f"cupon {codigo}", "si"])
+    def pedido_con_link(self, telefono, codigo=None):
+        cupon = [f"cupon {codigo}"] if codigo else []
+        hablar("fx-tarde", telefono, ["hola", "1", "1", "0", "0", "Ana", "1", "Calle 10 #5-20", "1", *cupon, "si"])
         return pedido_de(telefono)
+
+    def cancelar(self, pedido):
+        dueno.manejar("fx-tarde", config.NEGOCIOS["fx-tarde"], f"cancelar {pedido['id']}")
+
+    def test_cancelar_despues_no_devuelve_un_cupon_que_no_se_cobro(self):
+        """La cadena completa: rechazo -> reusa el cupón en otro pedido -> paga tarde el primero -> se cancela.
+        El primero nunca volvió a gastar el cupón, así que cancelarlo no puede devolverle un uso."""
+        db.crear_cupon("fx-tarde", "TARDE3", "valor", 2000, 10, None)
+        primero = self.pedido_con_link("ta-3", "TARDE3")
+        self.pagar(primero, "DECLINED")
+        self.pedido_con_link("ta-3", "TARDE3")  # segundo pedido con el mismo cupón
+        self.pagar(primero, "APPROVED")
+        self.cancelar(primero)
+        self.assertEqual([c["usos"] for c in db.cupones("fx-tarde") if c["codigo"] == "TARDE3"], [1])
+        self.assertIn("Ya usaste ese cupón", hablar("fx-tarde", "ta-3", ["hola", "1", "1", "0", "0", "Ana", "1",
+                                                                          "Calle 10 #5-20", "1", "cupon TARDE3"]))
+
+    def test_cancelar_despues_no_regala_sellos(self):
+        """Lo mismo con los sellos: si al pagar tarde ya no tenía sellos, cancelar no se los devuelve."""
+        with db.db() as con:
+            db._sumar_sellos(con, "fx-tarde", db.cliente_huella("fx-tarde", "ta-4"), 1)
+        primero = self.pedido_con_link("ta-4")
+        self.assertEqual(primero["premio_sellos"], 1)  # domicilio gratis por su sello
+        self.pagar(primero, "DECLINED")  # se le devuelve el sello
+        segundo = self.pedido_con_link("ta-4")
+        self.assertEqual(segundo["premio_sellos"], 1)  # y lo gasta en otro pedido
+        with mock.patch("bot.notificaciones.descuento_repetido") as avisar:
+            self.pagar(primero, "APPROVED")
+        avisar.assert_called_once()
+        self.cancelar(primero)
+        self.assertEqual(db.sellos("fx-tarde", "ta-4"), 0)  # antes quedaba con 1 sello regalado
 
     def test_rechazo_y_reintento_aprobado_vuelve_a_gastar_el_cupon(self):
         db.crear_cupon("fx-tarde", "TARDE1", "valor", 2000, 10, None)
