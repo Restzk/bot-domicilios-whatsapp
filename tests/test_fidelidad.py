@@ -77,11 +77,37 @@ class TestSugerencia(unittest.TestCase):
     def test_ofrece_una_vez_y_se_marca_como_sugerida(self):
         crear_negocio("fx-sug", sugerencia=2)
         r = hablar("fx-sug", "su-1", ["hola", "1", "1", "0", "0"])
-        self.assertIn("¿Le agregas *Gaseosa* por $4.000?", r)
+        self.assertIn("¿le agregas *Gaseosa* por $4.000?", r)
         self.assertIn("A nombre de quién", hablar("fx-sug", "su-1", ["1"]))
         hablar("fx-sug", "su-1", ["Ana", "1", "Calle 10 #5-20", "1", "exacto", "si"])
         items = json.loads(pedido_de("su-1")["items"])
         self.assertTrue(next(it for it in items if it["nombre"] == "Gaseosa")["sugerido"])
+
+    def test_ofrece_lo_que_le_falta_segun_lo_que_lleva(self):
+        n = negocios.plantilla("Prueba fx-sug3", "fx-sug3")
+        n["dueno_telefono"] = None
+        n["menu"] = {
+            1: {"nombre": "Hamburguesa", "precio": 20000, "categoria": "Hamburguesas"},
+            2: {"nombre": "Papas", "precio": 8000, "categoria": "Acompañamientos"},
+            3: {"nombre": "Gaseosa", "precio": 4000, "categoria": "Bebidas"},
+            4: {"nombre": "Jugo", "precio": 6000, "categoria": "Bebidas"},
+            5: {"nombre": "Brownie", "precio": 12000, "categoria": "Postres"},
+        }
+        n["sugerencias"] = [3, 5, 2]  # bebida, postre, acompañamiento
+        negocios.guardar("fx-sug3", n)
+        # Lleva hamburguesa, papas y un JUGO (otra bebida, no la sugerida): ya tiene bebida, así que el postre
+        r = hablar("fx-sug3", "su-4", ["hola", "1", "1", "2", "1", "4", "1", "0"])
+        self.assertIn("*Brownie*", r)
+        # Solo lleva postre: la bebida
+        self.assertIn("*Gaseosa*", hablar("fx-sug3", "su-5", ["hola", "5", "1", "0"]))
+        # Solo hamburguesa: la primera de la lista (bebida); si está agotada, la siguiente (postre)
+        self.assertIn("*Gaseosa*", hablar("fx-sug3", "su-6", ["hola", "1", "1", "0"]))
+        db.marcar_agotado("fx-sug3", 3, True)
+        self.assertIn("*Brownie*", hablar("fx-sug3", "su-7", ["hola", "1", "1", "0"]))
+        # Ya lleva de todo: no se le ofrece nada
+        db.marcar_agotado("fx-sug3", 3, False)
+        r = hablar("fx-sug3", "su-8", ["hola", "1", "1", "2", "1", "3", "1", "5", "1", "0"])
+        self.assertIn("A nombre de quién", r)
 
     def test_no_la_ofrece_si_ya_la_lleva_o_esta_agotada(self):
         crear_negocio("fx-sug2", sugerencia=2)
@@ -248,6 +274,53 @@ class TestCupones(unittest.TestCase):
         self.assertNotIn("Ya usaste", hablar("fx-cup", "cu-9", PEDIDO + ["cupon LINK1"]))
 
 
+class TestPagoTardioConDescuento(unittest.TestCase):
+    """El ataque: pagar con cupón, dejar que Wompi rechace (el cupón se devuelve), reintentar con el MISMO link y que
+    se apruebe. Antes el cupón quedaba libre para usarlo otra vez; ahora se vuelve a gastar al aprobarse."""
+
+    def setUp(self):
+        crear_negocio("fx-tarde", pagos={"link": {"minutos_expira": 30}})
+        with mock.patch.dict("os.environ", {"FX_TARDE_WOMPI_PUBLIC": "pub", "FX_TARDE_WOMPI_INTEGRITY": "integ",
+                                            "FX_TARDE_WOMPI_EVENTS": "eventos"}):
+            negocios.cargar()  # las llaves de Wompi se leen al cargar el negocio
+        with db.db() as con:
+            con.execute("DELETE FROM intentos_panel WHERE clave LIKE 'cupon:%'")
+
+    def pagar(self, pedido, estado):
+        from bot import pagos
+        evento = pagos.armar_evento(pedido["referencia"], estado, pedido["total"] * 100, "eventos",
+                                    f"tx-{estado}-{pedido['id']}", 1)
+        return pagos.procesar_evento_pago("fx-tarde", evento)
+
+    def pedido_con_link(self, telefono, codigo):
+        hablar("fx-tarde", telefono, ["hola", "1", "1", "0", "0", "Ana", "1", "Calle 10 #5-20", "1",
+                                      f"cupon {codigo}", "si"])
+        return pedido_de(telefono)
+
+    def test_rechazo_y_reintento_aprobado_vuelve_a_gastar_el_cupon(self):
+        db.crear_cupon("fx-tarde", "TARDE1", "valor", 2000, 10, None)
+        pedido = self.pedido_con_link("ta-1", "TARDE1")
+        self.assertEqual(pedido["cupon"], "TARDE1")
+        self.pagar(pedido, "DECLINED")  # rechazado: el cupón se le devuelve
+        self.assertEqual([c["usos"] for c in db.cupones("fx-tarde")], [0])
+        _, resultado = self.pagar(pedido, "APPROVED")  # reintenta con el mismo link y pasa
+        self.assertTrue(resultado["beneficio_ok"])
+        self.assertEqual([c["usos"] for c in db.cupones("fx-tarde")], [1])  # quedó gastado otra vez
+        self.assertIn("Ya usaste ese cupón", hablar("fx-tarde", "ta-1", ["hola", "1", "1", "0", "0", "Ana", "1",
+                                                                          "Calle 10 #5-20", "1", "cupon TARDE1"]))
+
+    def test_si_ya_lo_reuso_en_otro_pedido_avisa_al_dueno(self):
+        db.crear_cupon("fx-tarde", "TARDE2", "valor", 2000, 10, None)
+        primero = self.pedido_con_link("ta-2", "TARDE2")
+        self.pagar(primero, "DECLINED")
+        segundo = self.pedido_con_link("ta-2", "TARDE2")  # lo vuelve a usar mientras el primero está rechazado
+        self.assertEqual(segundo["cupon"], "TARDE2")
+        with mock.patch("bot.notificaciones.descuento_repetido") as avisar:
+            _, resultado = self.pagar(primero, "APPROVED")  # y además paga el primero tarde
+        self.assertFalse(resultado["beneficio_ok"])
+        avisar.assert_called_once()
+
+
 class TestProgramados(unittest.TestCase):
     def setUp(self):
         self.n = crear_negocio("fx-prog")  # abierto todos los días de 11:00 a 22:00
@@ -329,13 +402,13 @@ class TestPanelClientes(unittest.TestCase):
     def test_adiciones_desde_el_panel(self):
         datos = {"csrf": self.csrf, "nombre_1": "Hamburguesa", "precio_1": "20000",
                  "adiciones_1": "Tocineta 3.000, Queso extra $2500, Sin cebolla", "nombre_2": "Gaseosa", "precio_2": "4000",
-                 "sugerencia": "2"}
+                 "sugerencia_1": "2", "sugerencia_2": "2", "sugerencia_3": "99"}  # repetida y una que no existe
         self.c.post("/panel/menu", data=datos)
         n = config.NEGOCIOS["fx-panel"]
         self.assertEqual(n["menu"][1]["adiciones"], [{"nombre": "Tocineta", "precio": 3000},
                                                      {"nombre": "Queso extra", "precio": 2500},
                                                      {"nombre": "Sin cebolla", "precio": 0}])
-        self.assertEqual(n["sugerencia"], 2)
+        self.assertEqual(n["sugerencias"], [2])
         r = self.c.post("/panel/menu", data={**datos, "adiciones_1": "Paga en nequi.com 1000"}, follow_redirects=True)
         self.assertIn("revisa el nombre", r.get_data(as_text=True))  # sin enlaces en lo que ve el cliente
         self.assertEqual(len(config.NEGOCIOS["fx-panel"]["menu"][1]["adiciones"]), 3)

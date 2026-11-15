@@ -119,14 +119,29 @@ def _agregado(negocio_id, negocio, s):
         "✅ Agregado. ¿Algo más? Toca *Ver menú* para agregar otro producto o terminar tu pedido."), s
 
 
+def sugerencias_del_negocio(negocio):
+    """Los productos que el dueño quiere ofrecer, en orden de preferencia (ej: gaseosa, brownie, papas).
+    Acepta también el formato viejo de una sola sugerencia ("sugerencia": 15)."""
+    lista = negocio.get("sugerencias")
+    if lista is None and negocio.get("sugerencia"):
+        lista = [negocio["sugerencia"]]
+    return [num for num in lista or [] if num in negocio["menu"]]
+
+
 def _sugerencia(negocio_id, negocio, s):
-    """El producto que el dueño quiere ofrecer antes de cerrar el pedido (ej: una bebida), o None si no aplica:
-    no está configurado, ya no existe, está agotado, ya lo lleva o ya se le ofreció en esta conversación."""
-    num = negocio.get("sugerencia")
-    if (not num or num not in negocio["menu"] or num in s["carrito"] or s.get("sugerencia_ofrecida")
-            or num in db.agotados(negocio_id)):
+    """Qué ofrecerle según lo que YA lleva: el primer producto de la lista del dueño cuya CATEGORÍA no esté en el
+    pedido. Así, si pidió hamburguesa, papas y gaseosa, se le ofrece el postre; si solo pidió postre, la bebida.
+    None si ya se le ofreció algo en esta conversación, o si ya lleva de todo (o lo sugerible está agotado)."""
+    if s.get("sugerencia_ofrecida"):
         return None
-    return num
+    agotados = db.agotados(negocio_id)
+    categorias_que_lleva = {negocio["menu"][num].get("categoria") for num in s["carrito"] if num in negocio["menu"]}
+    for num in sugerencias_del_negocio(negocio):
+        categoria = negocio["menu"][num].get("categoria")
+        if num in s["carrito"] or num in agotados or (categoria and categoria in categorias_que_lleva):
+            continue
+        return num
+    return None
 
 
 def _terminar_de_elegir(negocio_id, negocio, s):
@@ -136,10 +151,11 @@ def _terminar_de_elegir(negocio_id, negocio, s):
     sugerida = _sugerencia(negocio_id, negocio, s)
     if sugerida:
         s["sugerencia_ofrecida"] = True
+        s["sugerida"] = sugerida  # se recuerda cuál fue: el dueño puede cambiar la lista mientras tanto
         s["estado"] = "SUGERENCIA"
         item = negocio["menu"][sugerida]
-        return (f"💡 ¿Le agregas *{item['nombre']}* por {plata(item['precio'])}?\n\n"
-                "1. Sí, agrégala\n2. No, gracias"), s
+        return (f"💡 Para completar tu pedido, ¿le agregas *{item['nombre']}* por {plata(item['precio'])}?\n\n"
+                "1. Sí, agrégalo\n2. No, gracias"), s
     return _pedir_datos(negocio, s)
 
 
@@ -548,17 +564,17 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                 "o *0* si no quieres nada."), s
 
     if estado == "SUGERENCIA":
-        num = negocio.get("sugerencia")
+        num = s.get("sugerida")
         if n == 1 or RESPUESTA_SI.fullmatch(t):
             if num in negocio["menu"] and num not in db.agotados(negocio_id):
                 s["carrito"][num] = s["carrito"].get(num, 0) + 1
                 s["sugerido"] = num
                 respuesta, s = _pedir_datos(negocio, s)
-                return "✅ ¡Agregada!\n\n" + str(respuesta), s
+                return "✅ ¡Agregado!\n\n" + str(respuesta), s
             return _pedir_datos(negocio, s)
         if n == 2 or RESPUESTA_NO.fullmatch(t) or t in ("no gracias", "no, gracias"):
             return _pedir_datos(negocio, s)
-        return "Responde *1* para agregarla o *2* para seguir sin ella.", s
+        return "Responde *1* para agregarlo o *2* para seguir sin él.", s
 
     if estado == "NOMBRE":
         nombre = " ".join(texto.split())  # sin saltos de línea ni espacios repetidos

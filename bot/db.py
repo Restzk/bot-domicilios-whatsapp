@@ -542,6 +542,32 @@ def devolver_beneficios():
                 _sumar_sellos(con, p["negocio_id"], cliente_huella(p["negocio_id"], p["telefono"]), p["premio_sellos"])
 
 
+def _volver_a_cobrar_beneficios(con, pedido):
+    """Un pago aprobado llegó a un pedido al que YA se le habían devuelto el cupón o los sellos (su primer pago fue
+    rechazado y el cliente reintentó con el mismo link). Como el pedido sí sale con descuento, se vuelven a gastar
+    en la misma transacción: así el cupón no queda libre para usarlo otra vez.
+    Devuelve False si no se pudo (el cliente ya los había vuelto a usar en otro pedido): el dueño recibe un aviso.
+    Si el pedido no tenía beneficios devueltos, no hace nada y devuelve True."""
+    if not pedido["beneficio_devuelto"]:
+        return True
+    con.execute("UPDATE pedidos SET beneficio_devuelto=0 WHERE id=?", (pedido["id"],))
+    huella = cliente_huella(pedido["negocio_id"], pedido["telefono"])
+    ok = True
+    if pedido["cupon"]:
+        try:  # la plata ya entró: el uso se cuenta aunque el cupón ya esté en su límite
+            con.execute("INSERT INTO cupones_usados (negocio_id, codigo, cliente, pedido_id) VALUES (?,?,?,?)",
+                        (pedido["negocio_id"], pedido["cupon"], huella, pedido["id"]))
+            con.execute("UPDATE cupones SET usos=usos+1 WHERE negocio_id=? AND codigo=?",
+                        (pedido["negocio_id"], pedido["cupon"]))
+        except sqlite3.IntegrityError:
+            ok = False  # ya lo había usado en otro pedido: este descuento no le correspondía
+    if pedido["premio_sellos"] and not pedido["telefono"].startswith("borrado-"):
+        gastados = con.execute("UPDATE sellos SET cuenta=cuenta-? WHERE negocio_id=? AND cliente=? AND cuenta>=?",
+                               (pedido["premio_sellos"], pedido["negocio_id"], huella, pedido["premio_sellos"])).rowcount
+        ok = ok and bool(gastados)
+    return ok
+
+
 # ---------------------------------------------------------------- cupones
 def crear_cupon(negocio_id, codigo, tipo, valor, usos_max, vence):
     """Devuelve False si ya existe un cupón con ese código en este negocio."""
@@ -745,7 +771,10 @@ def registrar_pago_wompi(negocio_id, referencia, estado_wompi, monto, moneda, wo
                 cur = con.execute("UPDATE pedidos SET estado_pago='REVISAR', wompi_id=?, por_devolver=? "
                                   "WHERE id=? AND estado_pago NOT IN ('APROBADO', 'REVISAR')",
                                   (wompi_id, int(cancelado), pedido["id"]))
-                return {"pedido": pedido, "estado": "REVISAR", "tardio": False} if cur.rowcount else None
+                if not cur.rowcount:
+                    return None
+                beneficio_ok = cancelado or _volver_a_cobrar_beneficios(con, pedido)
+                return {"pedido": pedido, "estado": "REVISAR", "tardio": False, "beneficio_ok": beneficio_ok}
             # El dinero llegó, aunque tarde o tras un rechazo previo (el cliente pudo reintentar
             # con el mismo link): nunca se ignora, pero se confirma con el cliente antes de despachar
             tardio = pedido["estado_pago"] != "PENDIENTE" or cancelado
@@ -754,7 +783,9 @@ def registrar_pago_wompi(negocio_id, referencia, estado_wompi, monto, moneda, wo
                               (wompi_id, ahora_utc(), int(tardio), int(cancelado), pedido["id"]))
             if cur.rowcount == 0:
                 return None
-            return {"pedido": pedido, "estado": "APROBADO", "tardio": tardio}
+            # Un pedido cancelado no sale (se devuelve la plata): ahí el cupón y los sellos se quedan devueltos
+            beneficio_ok = cancelado or _volver_a_cobrar_beneficios(con, pedido)
+            return {"pedido": pedido, "estado": "APROBADO", "tardio": tardio, "beneficio_ok": beneficio_ok}
 
         if estado_wompi in ("DECLINED", "ERROR", "VOIDED"):
             cur = con.execute("UPDATE pedidos SET estado_pago='RECHAZADO', wompi_id=? "

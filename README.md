@@ -57,11 +57,11 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 |---|---|---|
 | 🔁 **Repetir** ("lo de siempre") | al saludar, el cliente escribe `repetir` | el total se calcula con los precios de HOY; lo agotado se quita |
 | ➕ **Adiciones** | el dueño las escribe en el panel (Menú): `Tocineta 3000, Sin cebolla` | solo números de la lista; sin enlaces; máximo 8 |
-| 💡 **Sugerencia** | el dueño elige un producto en el panel (Menú) | se ofrece una vez y no si está agotado o ya lo lleva |
+| 💡 **Sugerencia** | el dueño elige hasta 3 productos en orden (panel > Menú); el bot ofrece el primero cuya categoría el cliente no lleva (hamburguesa + papas + bebida → postre; solo postre → bebida) | se ofrece uno solo, una vez, y nunca algo agotado |
 | 📦 **Seguimiento** | el cliente escribe `estado` | cada quien ve solo su propio pedido |
 | ⭐ **Calificaciones** | tras `entregado 12`, el cliente responde de 1 a 5 | una por pedido y solo del cliente de ese pedido; 1-3 llegan en privado al dueño, 4-5 reciben el link de Google |
 | 🎁 **Sellos** | el dueño pone la meta en el panel (Clientes) | solo cuentan entregados, uno por pedido; se gastan y devuelven en la misma transacción |
-| 🎟️ **Cupones** | el dueño los crea en el panel (Clientes); el cliente escribe `cupon AMIGO10` | 1 vez por cliente (aunque borre sus datos), límite de usos atómico, 5 intentos fallidos cada 15 min, máximo 50 % |
+| 🎟️ **Cupones** | el dueño los crea en el panel (Clientes); el cliente escribe `cupon AMIGO10` | 1 vez por cliente (aunque borre sus datos), límite de usos atómico, 5 intentos fallidos cada 15 min, máximo 50 %; si un pago rechazado se reintenta y se aprueba, el cupón se vuelve a gastar |
 | ⏰ **Programados** | el cliente escribe `programar 7:30 pm` (también con el local cerrado) | mínimo 30 min y máximo 2 días, dentro del horario; recordatorio al dueño 40 min antes |
 | 📈 **Reporte semanal** | llega solo los lunes; `reporte` lo muestra cuando quieras | solo totales, nunca nombres ni teléfonos |
 

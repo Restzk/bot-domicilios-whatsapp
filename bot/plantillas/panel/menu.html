@@ -36,13 +36,15 @@
   </table>
 
   <h2 style="margin-top:20px">💡 Sugerencia antes de cerrar el pedido</h2>
-  <p class="suave">Antes de pedir los datos, el bot le ofrece este producto al cliente (si no lo lleva ya). Una bebida o un postre suben el valor de cada pedido.</p>
-  <p><select name="sugerencia" aria-label="Producto sugerido">
-    <option value="0">No sugerir nada</option>
+  <p class="suave">Antes de pedir los datos, el bot ofrece <strong>uno</strong> de estos productos: el primero de la lista cuya categoría el cliente todavía no lleva. Ejemplo con 1. Gaseosa (Bebidas), 2. Brownie (Postres), 3. Papas (Acompañamientos): si pidió hamburguesa, papas y gaseosa, le ofrece el brownie; si solo pidió un postre, le ofrece la gaseosa.</p>
+  {% for elegida in sugerencias %}
+  <p><label>{{ loop.index }}.ª opción<br><select name="sugerencia_{{ loop.index }}">
+    <option value="0">{{ "No sugerir nada" if loop.first else "(ninguna)" }}</option>
     {% for num, item in negocio.menu.items() %}
-    <option value="{{ num }}" {{ "selected" if negocio.sugerencia == num }}>{{ num }}. {{ item.nombre }} ({{ plata(item.precio) }})</option>
+    <option value="{{ num }}" {{ "selected" if elegida == num }}>{{ num }}. {{ item.nombre }}{% if item.categoria %} · {{ item.categoria }}{% endif %} ({{ plata(item.precio) }})</option>
     {% endfor %}
-  </select></p>
+  </select></label></p>
+  {% endfor %}
   <p><button class="principal">Guardar menú</button></p>
 </form>
 {% endblock %}

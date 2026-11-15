@@ -140,6 +140,8 @@ def procesar_evento_pago(negocio_id, evento, checksum_header=None):
             notificaciones.alerta_monto(negocio, resultado["pedido"], monto)
         elif resultado and resultado["estado"] == "APROBADO":
             notificaciones.pedido_pagado(negocio, resultado["pedido"], resultado["tardio"])
+        if resultado and not resultado.get("beneficio_ok", True):
+            notificaciones.descuento_repetido(negocio, resultado["pedido"])
     except Exception:
         log.exception("No se pudo avisar al negocio del pago del pedido %s", resultado["pedido"]["id"])
     return 200, resultado

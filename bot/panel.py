@@ -45,6 +45,7 @@ NOMBRE_ENTREGA = {"EN_CAMINO": "🛵 En camino", "ENTREGADO": "✅ Entregado", "
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MAX_CATEGORIA = whatsapp.MAX_TITULO  # para que el nombre se vea completo en la lista para tocar
 MAX_ADICIONES = 8                    # por producto: más opciones confunden en WhatsApp
+MAX_SUGERENCIAS = 3                  # productos que el bot puede ofrecer antes de cerrar (ofrece uno solo)
 ADICION = re.compile(r"(.+?)(?:\s*\+?\s*\$?\s*([0-9][0-9.]*))?")  # "Tocineta 3.000" o "Sin cebolla"
 CODIGO_CUPON = re.compile(r"[A-Z0-9-]{4,20}")
 _HASH_FALSO = generate_password_hash(secrets.token_urlsafe(16))  # para negocios que no existen (ver entrar)
@@ -300,8 +301,13 @@ def menu(negocio_id, negocio):
                 nuevo["menu"][max(nuevo["menu"], default=0) + 1] = producto
         if not nuevo["menu"]:
             errores.append("El menú no puede quedar vacío.")
-        sugerencia = _entero(request.form.get("sugerencia"), 0, 10_000)
-        nuevo["sugerencia"] = sugerencia if sugerencia in nuevo["menu"] else None
+        sugerencias = []
+        for i in range(1, MAX_SUGERENCIAS + 1):  # en orden de preferencia, sin repetidos
+            num = _entero(request.form.get(f"sugerencia_{i}"), 0, 10_000)
+            if num in nuevo["menu"] and num not in sugerencias:
+                sugerencias.append(num)
+        nuevo["sugerencias"] = sugerencias
+        nuevo.pop("sugerencia", None)  # formato viejo (una sola)
         if errores:
             for e in errores:
                 flash(e)
@@ -311,7 +317,9 @@ def menu(negocio_id, negocio):
                 db.marcar_agotado(negocio_id, num, agotado)
             flash("✅ Menú guardado. Los clientes ya lo ven así.")
         return redirect(url_for("panel.menu"))
-    return render_template("panel/menu.html", negocio=negocio, agotados=db.agotados(negocio_id))
+    elegidas = flujo.sugerencias_del_negocio(negocio)
+    return render_template("panel/menu.html", negocio=negocio, agotados=db.agotados(negocio_id),
+                           sugerencias=elegidas + [0] * (MAX_SUGERENCIAS - len(elegidas)))
 
 
 # ---------------------------------------------------------------- datos del negocio

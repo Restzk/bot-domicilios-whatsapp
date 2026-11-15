@@ -153,6 +153,14 @@ def comentario_cliente(negocio, pedido_id, comentario):
             resumen=f"Comentario de un cliente sobre el pedido #{pedido_id}")
 
 
+def descuento_repetido(negocio, pedido):
+    """Llegó un pago tardío con descuento, pero el cliente ya había vuelto a usar ese cupón o esos sellos."""
+    _avisar(negocio, f"⚠️ [DESCUENTO REPETIDO] Pedido #{pedido['id']}: el cliente pagó tarde con un descuento "
+                     f"de {plata(pedido['descuento'])} que ya había vuelto a usar en otro pedido. "
+                     "Confirma con él antes de despachar (puedes cobrarle la diferencia).",
+            resumen=f"Pedido #{pedido['id']}: descuento usado dos veces, revisar")
+
+
 def recordar_programado(negocio, pedido):
     """Un pedido programado empieza pronto: hay que prepararlo."""
     items = ", ".join(texto_item(it) for it in json.loads(pedido["items"]))

@@ -89,7 +89,8 @@ def negocio_demo():
             2: {"nombre": "Teusaquillo", "costo": 5000, "minimo": 20000},
             3: {"nombre": "Usaquén", "costo": 7000, "minimo": 30000},
         },
-        "sugerencia": 15,          # antes de cerrar el pedido ofrece una gaseosa
+        # Antes de cerrar ofrece lo que falte, en este orden: bebida, postre, acompañamiento
+        "sugerencias": [15, 19, 11],
         "sellos_meta": 3,          # en la demo bastan 3 pedidos entregados para el domicilio gratis
         "enlace_resenas": "https://g.page/r/ejemplo-de-tu-restaurante/review",
         "reporte_semanal": True,
