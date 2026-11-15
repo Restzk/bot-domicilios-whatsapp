@@ -13,6 +13,7 @@ MAX_FILAS = 10
 MAX_TITULO = 24
 MAX_DESCRIPCION = 72
 MAX_CUERPO = 1024
+MAX_BOTON = 20
 BOTON_LISTA = "Ver menú"
 
 
@@ -31,20 +32,22 @@ def fila(fila_id, titulo, descripcion=""):
 class ConLista(str):
     """Un mensaje que se puede mostrar como lista para tocar. Sigue siendo texto normal con todas las opciones
     numeradas: es lo que se manda si la lista no se puede enviar y lo que usa el simulador.
-    "cuerpo" es lo que se ve encima del botón de la lista. "aviso" + mensaje conserva la lista."""
+    "cuerpo" es lo que se ve encima del botón de la lista. "aviso" + mensaje conserva la lista.
+    "boton" es el texto del botón que abre la lista (máximo 20 letras para Meta)."""
 
-    def __new__(cls, texto, cuerpo, filas):
+    def __new__(cls, texto, cuerpo, filas, boton=BOTON_LISTA):
         mensaje = super().__new__(cls, texto)
         mensaje.cuerpo = cuerpo
         mensaje.filas = filas
+        mensaje.boton = _recortar(boton, MAX_BOTON)
         return mensaje
 
     def __radd__(self, antes):
-        return ConLista(antes + str(self), antes + self.cuerpo, self.filas)
+        return ConLista(antes + str(self), antes + self.cuerpo, self.filas, self.boton)
 
     def con_texto(self, texto, cuerpo):
         """La misma lista, pero con otro mensaje (p. ej. "Agregado, ¿algo más?")."""
-        return ConLista(texto, cuerpo, self.filas)
+        return ConLista(texto, cuerpo, self.filas, self.boton)
 
 
 def negocio_por_phone_id(phone_id):
@@ -119,7 +122,8 @@ def _enviar_lista(phone_id, to, mensaje):
     return _mandar(phone_id, to, {"type": "interactive", "interactive": {
         "type": "list",
         "body": {"text": mensaje.cuerpo},
-        "action": {"button": BOTON_LISTA, "sections": [{"title": "Menú", "rows": mensaje.filas}]},
+        "action": {"button": mensaje.boton, "sections": [{"title": _recortar(mensaje.boton, MAX_TITULO),
+                                                          "rows": mensaje.filas}]},
     }})
 
 

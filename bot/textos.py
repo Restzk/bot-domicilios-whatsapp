@@ -187,15 +187,36 @@ def texto_item(it):
     return f"{it['cantidad']} x {nombre_con_extras(it['nombre'], it.get('extras'))}"
 
 
-def texto_adiciones(negocio, num, unidades=1):
-    """La pregunta de adiciones de un producto: "¿Le agregas algo?" con la lista numerada."""
+BOTON_ADICIONES = "Ver opciones"
+
+
+def texto_adiciones(negocio, num, unidades=1, elegidos=()):
+    """La pregunta de adiciones de un producto, como lista para tocar: cada toque agrega o quita una adición
+    (las elegidas salen con ✅) y "Listo" sigue con el pedido. WhatsApp no deja marcar varias opciones en una
+    lista, por eso se vuelve a mostrar después de cada toque. elegidos: índices (desde 0) ya marcados.
+    El texto numerado de siempre sigue sirviendo: si la lista no llega, el cliente escribe "1,3"."""
     item = negocio["menu"][num]
+    adiciones = item.get("adiciones") or []
+    elegidos = {i for i in elegidos if isinstance(i, int) and 0 <= i < len(adiciones)}
     aplica = f" (aplica a tus {unidades} unidades)" if unidades > 1 else ""
-    lineas = [f"➕ ¿Le agregas algo a tu *{item['nombre']}*?{aplica}", ""]
-    for i, a in enumerate(item.get("adiciones") or [], start=1):
-        lineas.append(f"{i}. {a['nombre']}" + (f" +{plata(a['precio'])}" if a["precio"] else ""))
+    pregunta = f"➕ ¿Le agregas algo a tu *{item['nombre']}*?{aplica}"
+    llevas = ("\n🧾 Llevas: " + ", ".join(adiciones[i]["nombre"] for i in sorted(elegidos))) if elegidos else ""
+
+    lineas = [pregunta + llevas, ""]
+    for i, a in enumerate(adiciones):
+        marca = "✅ " if i in elegidos else ""
+        lineas.append(f"{i + 1}. {marca}{a['nombre']}" + (f" +{plata(a['precio'])}" if a["precio"] else ""))
     lineas += ["", "Escribe los números separados por coma (ej: *1,3*), o *0* si no quieres nada."]
-    return "\n".join(lineas)
+
+    # Las 2 últimas filas son fijas: la lista de WhatsApp admite 10, y el panel limita las adiciones a 8
+    filas = [fila(f"lista:adicion:{num}:{i + 1}", ("✅ " if i in elegidos else "") + a["nombre"],
+                  f"+{plata(a['precio'])}" if a["precio"] else "Sin costo")
+             for i, a in enumerate(adiciones[:MAX_FILAS - 2])]
+    filas += [fila(f"lista:adiciones:{num}:listo", "👍 Listo", "Seguir con mi pedido"),
+              fila(f"lista:adiciones:{num}:nada", "🚫 Sin adiciones", "No quiero nada extra")]
+    cuerpo = (pregunta + llevas + "\n\nToca *Ver opciones*: lo que toques se agrega (si lo tocas otra vez, se quita). "
+              "Cuando termines, toca *Listo*.")
+    return ConLista("\n".join(lineas), cuerpo, filas, BOTON_ADICIONES)
 
 
 def hora_local(negocio, utc_iso):

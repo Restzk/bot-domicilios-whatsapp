@@ -36,6 +36,20 @@ RESPUESTA_SI = re.compile(r"s|s[ií]+p?|ok|okey|dale|listo|confirmo|claro")
 RESPUESTA_NO = re.compile(r"no+|n|cancelar")
 # Lo que devuelve WhatsApp cuando el cliente toca una opción de una lista (ver textos.menu_cliente)
 OPCION_DE_LISTA = re.compile(r"lista:(producto|productos|categoria|categorias|terminar)(?::([0-9]{1,4}))?(?::([0-9]{1,4}))?")
+# Toques en la lista de adiciones (ver textos.texto_adiciones). Llevan el número del producto: así un toque en una
+# lista vieja (de otro producto) no marca por error una adición del producto actual
+ADICION_DE_LISTA = re.compile(r"lista:adicion:([0-9]{1,4}):([0-9]{1,2})|lista:adiciones:([0-9]{1,4}):(listo|nada)")
+LISTO = ("listo", "ya", "eso es todo", "nada mas", "nada más", "seguir")
+# Saludos: "buenas", "buenas tardes", "hola buenas noches", "buen día, quiero pedir"... Un mensaje cuenta como saludo
+# si TODAS sus palabras son de saludo (así "buenas" en una dirección no reinicia nada) y al menos una es un saludo
+SALUDO_NUCLEO = re.compile(r"h?ola+s?|holi+s?|holis|buen[oa]?s*|saludos|hey|ey|al[oó]|men[uú]|carta|quiubo|pedir|ordenar")
+PALABRAS_DE_SALUDO = {
+    "dias", "días", "dia", "día", "tardes", "tarde", "noches", "noche", "que", "qué", "mas", "más", "hubo", "tal",
+    "como", "cómo", "esta", "está", "estas", "estás", "van", "vas", "vecino", "vecina", "amigo", "amiga", "señor",
+    "señora", "señorita", "senor", "senora", "quiero", "quisiera", "me", "gustaria", "gustaría", "pedir", "hacer",
+    "un", "una", "pedido", "domicilio", "ver", "el", "la", "porfa", "por", "favor", "regalas", "y", "pues", "q",
+}
+MAX_PALABRAS_SALUDO = 8
 VOLVER = ("volver", "atras", "atrás", "categorias", "categorías")
 # Pedir una persona. Donde el cliente escribe texto libre, solo cuenta el mensaje exacto: "hablar con el portero"
 # es una nota para el domiciliario y "Queja" podría ser parte de una dirección
@@ -200,6 +214,56 @@ def _opcion_de_lista(negocio_id, negocio, elegida, estado, s):
     if accion == "categorias":
         s.pop("categoria", None)
     return _menu(negocio_id, negocio, s, int(a or 1)), s
+
+
+def es_saludo(t):
+    """True si el mensaje es solo un saludo o un "quiero pedir": "buenas tardes", "hola, buenas noches",
+    "buen día vecino, quiero hacer un pedido". t ya viene en minúsculas y sin signos al principio y al final."""
+    if re.search(r"[0-9]", t):  # "buenas, calle 10 #5-20" es una dirección
+        return False
+    palabras = re.findall(r"[a-záéíóúñü]+", t)
+    if not palabras or len(palabras) > MAX_PALABRAS_SALUDO:
+        return False
+    if any(not SALUDO_NUCLEO.fullmatch(p) and p not in PALABRAS_DE_SALUDO for p in palabras):
+        return False
+    return any(SALUDO_NUCLEO.fullmatch(p) for p in palabras)
+
+
+def _adiciones_marcadas(negocio, s, num):
+    """Los índices de adiciones que el cliente tiene marcados para el producto num, solo los que existen hoy."""
+    cuantas = len(negocio["menu"][num].get("adiciones") or [])
+    return sorted({i for i in (s.get("extras") or {}).get(str(num)) or [] if isinstance(i, int) and 0 <= i < cuantas})
+
+
+def _tocar_adicion(negocio_id, negocio, toque, estado, s):
+    """El cliente tocó una opción de la lista de adiciones: marca o desmarca una adición, "Listo" o "Sin adiciones".
+    Solo cuenta si está eligiendo adiciones de ESE producto: un toque en una lista vieja no cambia nada."""
+    num = s.get("producto")
+    producto = int(toque.group(1) or toque.group(3))
+    if estado != "ADICIONES" or producto != num or num not in negocio["menu"]:
+        return "Esa lista ya pasó 🙂 Responde a la última pregunta, o escribe *hola* para empezar de nuevo.", s
+    if toque.group(4) == "nada":
+        s.setdefault("extras", {}).pop(str(num), None)
+        return _agregado(negocio_id, negocio, s)
+    if toque.group(4) == "listo":
+        return _agregado(negocio_id, negocio, s)
+
+    adiciones = negocio["menu"][num].get("adiciones") or []
+    i = int(toque.group(2)) - 1
+    marcadas = set(_adiciones_marcadas(negocio, s, num))
+    if not 0 <= i < len(adiciones):  # el dueño la borró mientras el cliente elegía
+        aviso = "Esa opción ya no está 😅"
+    elif i in marcadas:
+        marcadas.discard(i)
+        aviso = f"➖ Quité *{adiciones[i]['nombre']}*."
+    else:
+        marcadas.add(i)
+        aviso = f"✅ Agregué *{adiciones[i]['nombre']}*."
+    if marcadas:
+        s.setdefault("extras", {})[str(num)] = sorted(marcadas)
+    else:
+        s.setdefault("extras", {}).pop(str(num), None)
+    return aviso + "\n\n" + textos.texto_adiciones(negocio, num, s["carrito"].get(num, 1), marcadas), s
 
 
 def _crear_pedido(negocio_id, negocio, telefono, s):
@@ -477,8 +541,18 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if calificado:
             return calificado
 
+    # "Buenas tardes" y compañía funcionan como "hola". Pero si ya está armando un pedido, no se lo borramos por
+    # saludar: se le recuerda dónde va ("hola" sí empieza de nuevo, como siempre)
+    saludo = t not in config.SALUDOS and es_saludo(t)
+    if saludo and s is not None and s["estado"] != "FIN":
+        if s.get("carrito"):
+            return ("¡Hola! 👋 Ya estás armando un pedido 🛒 Responde a la última pregunta para seguir, "
+                    "o escribe *hola* si quieres empezar de nuevo."), s
+        if s["estado"] in TEXTO_LIBRE:  # p. ej. un comentario después de calificar: es texto, no un saludo
+            saludo = False
+
     # Inicio (o reinicio) de conversación: aquí se revisa el horario
-    if s is None or t in config.SALUDOS or (s["estado"] == "FIN" and t.startswith("programar")):
+    if s is None or t in config.SALUDOS or saludo or (s["estado"] == "FIN" and t.startswith("programar")):
         programar = t.startswith("programar")
         abierto = horario.esta_abierto(negocio, ahora)
         if not abierto and not (programar and negocio["horario"]):
@@ -507,6 +581,9 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         return cambio, s
     estado = s["estado"]
 
+    toque = ADICION_DE_LISTA.fullmatch(t)
+    if toque:
+        return _tocar_adicion(negocio_id, negocio, toque, estado, s)
     elegida = OPCION_DE_LISTA.fullmatch(t)
     if elegida:
         return _opcion_de_lista(negocio_id, negocio, elegida, estado, s)
@@ -544,7 +621,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             s["carrito"][num] = ya_lleva + n
             if negocio["menu"][num].get("adiciones"):  # este producto tiene adiciones u opciones
                 s["estado"] = "ADICIONES"
-                return textos.texto_adiciones(negocio, num, s["carrito"][num]), s
+                return textos.texto_adiciones(negocio, num, s["carrito"][num], _adiciones_marcadas(negocio, s, num)), s
             return _agregado(negocio_id, negocio, s)
         return f"Dime una cantidad válida (máximo {MAX_POR_PRODUCTO - ya_lleva}).", s
 
@@ -554,14 +631,17 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if n == 0 or t in ("no", "nada", "ninguna", "sin nada"):
             s.setdefault("extras", {}).pop(str(num), None)
             return _agregado(negocio_id, negocio, s)
+        if t in LISTO:  # ya tocó las que quería en la lista
+            return _agregado(negocio_id, negocio, s)
         if LISTA_NUMEROS.fullmatch(t):
             elegidos = sorted({int(x) for x in re.findall(r"[0-9]+", t)})
             # Solo números que existen en la lista: nada de 0, negativos ni "99" para inventar precios
             if all(1 <= x <= len(adiciones) for x in elegidos):
                 s.setdefault("extras", {})[str(num)] = [x - 1 for x in elegidos]
                 return _agregado(negocio_id, negocio, s)
-        return (f"Esa opción no está 😅 Escribe números del 1 al {len(adiciones)} separados por coma, "
-                "o *0* si no quieres nada."), s
+        return ("Esa opción no está 😅 Toca *Ver opciones*, o escribe números del 1 al "
+                f"{len(adiciones)} separados por coma (o *0* si no quieres nada).\n\n"
+                + textos.texto_adiciones(negocio, num, s["carrito"].get(num, 1), _adiciones_marcadas(negocio, s, num))), s
 
     if estado == "SUGERENCIA":
         num = s.get("sugerida")

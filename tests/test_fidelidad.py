@@ -65,6 +65,41 @@ class TestAdiciones(unittest.TestCase):
             self.assertIn("Esa opción no está", hablar("fx-adic", "ad-2", [malo]))
         self.assertIsNone(db.cargar_sesion("fx-adic", "ad-2").get("extras", {}).get("1"))
 
+    def test_las_adiciones_se_eligen_tocando_la_lista(self):
+        r = flujo.handle_message("fx-adic", "ad-t", "hola", VIERNES_7PM)
+        r = hablar("fx-adic", "ad-t", ["1", "1"])
+        self.assertIn("1. Tocineta", r)
+        r = hablar("fx-adic", "ad-t", ["lista:adicion:1:1"])  # toca Tocineta
+        self.assertIn("Agregué *Tocineta*", r)
+        self.assertIn("1. ✅ Tocineta", r)
+        self.assertIn("Quité *Tocineta*", hablar("fx-adic", "ad-t", ["lista:adicion:1:1"]))  # la toca otra vez
+        hablar("fx-adic", "ad-t", ["lista:adicion:1:1", "lista:adicion:1:2"])
+        self.assertIn("Agregado", hablar("fx-adic", "ad-t", ["lista:adiciones:1:listo"]))
+        r = hablar("fx-adic", "ad-t", ["0", "Ana", "1", "Calle 10 #5-20", "1", "exacto"])
+        self.assertIn("1 x Hamburguesa (+ Tocineta, Sin cebolla) = $23.000", r)
+
+    def test_la_lista_de_adiciones_se_puede_tocar(self):
+        from bot import textos
+        menu = {1: {"nombre": "Papas", "precio": 8000,
+                    "adiciones": [{"nombre": f"Salsa {i}", "precio": 500 * i} for i in range(1, 10)]}}
+        lista = textos.texto_adiciones({"menu": menu}, 1, 1, [0])
+        self.assertEqual(lista.boton, "Ver opciones")
+        self.assertLessEqual(len(lista.filas), 10)  # el máximo que acepta WhatsApp, con Listo y Sin adiciones
+        self.assertEqual(lista.filas[0]["title"], "✅ Salsa 1")
+        self.assertEqual([f["id"] for f in lista.filas[-2:]], ["lista:adiciones:1:listo", "lista:adiciones:1:nada"])
+
+    def test_toques_falsos_o_de_listas_viejas_no_cambian_nada(self):
+        hablar("fx-adic", "ad-v", ["hola", "1", "1"])
+        # Otro producto (lista vieja o inventada), una adición que no existe, y fuera del paso de adiciones
+        self.assertIn("Esa lista ya pasó", hablar("fx-adic", "ad-v", ["lista:adicion:2:1"]))
+        self.assertIn("ya no está", hablar("fx-adic", "ad-v", ["lista:adicion:1:9"]))
+        self.assertIsNone(db.cargar_sesion("fx-adic", "ad-v").get("extras", {}).get("1"))
+        hablar("fx-adic", "ad-v", ["lista:adicion:1:1", "lista:adiciones:1:nada"])  # marca y luego "sin adiciones"
+        self.assertIsNone(db.cargar_sesion("fx-adic", "ad-v").get("extras", {}).get("1"))
+        hablar("fx-adic", "ad-v", ["0", "Ana"])
+        self.assertIn("Esa lista ya pasó", hablar("fx-adic", "ad-v", ["lista:adicion:1:1"]))
+        self.assertEqual(db.cargar_sesion("fx-adic", "ad-v")["estado"], "ZONA")
+
     def test_si_el_dueno_borra_la_adicion_deja_de_cobrarse(self):
         hablar("fx-adic", "ad-3", ["hola", "1", "1", "1", "0", "Ana", "1", "Calle 10 #5-20", "1"])
         menu = {**self.n["menu"], 1: {"nombre": "Hamburguesa", "precio": 20000}}  # ya sin adiciones

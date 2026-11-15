@@ -21,6 +21,25 @@ def ultimo_pedido(telefono):
         return con.execute("SELECT * FROM pedidos WHERE telefono=? ORDER BY id DESC LIMIT 1", (telefono,)).fetchone()
 
 
+class TestSaludos(unittest.TestCase):
+    def test_saludos_comunes_muestran_el_menu(self):
+        for i, saludo in enumerate(("Buenas", "buenas tardes!", "Buenas noches", "Buenos días", "buen dia",
+                                    "Hola, buenas tardes", "buenas, quiero hacer un pedido", "holaaa")):
+            telefono = f"t-saludo-{i}"
+            conversar(telefono, ["hola", "0"])  # ya tenía una conversación abierta (sin productos)
+            self.assertIn("Bienvenido", conversar(telefono, [saludo]), saludo)
+
+    def test_no_son_saludos(self):
+        for texto in ("calle buenavista 12", "buenas calle 10", "carlos", "sin cebolla", "que"):
+            self.assertFalse(flujo.es_saludo(texto), texto)
+
+    def test_saludar_a_mitad_del_pedido_no_lo_borra(self):
+        conversar("t-saludo-mitad", ["hola", "1", "2"])
+        r = conversar("t-saludo-mitad", ["buenas tardes"])
+        self.assertIn("Ya estás armando un pedido", r)
+        self.assertEqual(db.cargar_sesion("don-mario", "t-saludo-mitad")["carrito"], {1: 2})
+
+
 class TestHorario(unittest.TestCase):
     def test_cerrado_responde_horario_y_no_crea_sesion(self):
         r = conversar("t-cerrado", ["hola"], LUNES_3PM)

@@ -40,6 +40,19 @@ _originales = {}
 
 ADICIONES_HAMBURGUESA = [{"nombre": "Tocineta", "precio": 3000}, {"nombre": "Queso extra", "precio": 2500}, {"nombre": "Sin cebolla", "precio": 0}]
 ADICIONES_PIZZA = [{"nombre": "Borde de queso", "precio": 4000}, {"nombre": "Doble pepperoni", "precio": 3500}]
+# Cada tipo de producto ofrece lo que le va: a las papas queso o tocineta, a la bebida hielo, al postre helado
+ADICIONES_PAPAS = [{"nombre": "Queso cheddar", "precio": 3000}, {"nombre": "Tocineta", "precio": 3000},
+                   {"nombre": "Salsa de la casa", "precio": 0}, {"nombre": "Sin sal", "precio": 0}]
+ADICIONES_AROS = [{"nombre": "Salsa BBQ", "precio": 0}, {"nombre": "Salsa ranch", "precio": 1500}]
+ADICIONES_ALITAS = [{"nombre": "Salsa extra", "precio": 2000}, {"nombre": "Bien picantes", "precio": 0},
+                    {"nombre": "Con papas", "precio": 5000}]
+ADICIONES_PALITOS = [{"nombre": "Salsa marinara", "precio": 2000}, {"nombre": "Salsa de ajo", "precio": 2000}]
+ADICIONES_GASEOSA = [{"nombre": "Con hielo", "precio": 0}, {"nombre": "Con limón", "precio": 0}]
+ADICIONES_JUGO = [{"nombre": "Sin azúcar", "precio": 0}, {"nombre": "En leche", "precio": 1500},
+                  {"nombre": "Tamaño grande", "precio": 3000}]
+ADICIONES_AGUA = [{"nombre": "Con hielo", "precio": 0}, {"nombre": "Con limón", "precio": 0}]
+ADICIONES_POSTRE = [{"nombre": "Bola de helado extra", "precio": 3000}, {"nombre": "Salsa de chocolate", "precio": 1500},
+                    {"nombre": "Salsa de arequipe", "precio": 1500}]
 CUPON_DEMO = "BIENVENIDA"      # 10 % de descuento, para mostrar los cupones en la demo
 
 
@@ -72,16 +85,19 @@ def negocio_demo():
             8: {"nombre": "Pizza mexicana personal", "precio": 27000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
             9: {"nombre": "Pizza vegetariana personal", "precio": 25000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
             10: {"nombre": "Pizza familiar de la casa", "precio": 52000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
-            11: {"nombre": "Papas a la francesa", "precio": 8000, "categoria": "Acompañamientos"},
-            12: {"nombre": "Aros de cebolla", "precio": 9000, "categoria": "Acompañamientos"},
-            13: {"nombre": "Alitas BBQ x 6", "precio": 18000, "categoria": "Acompañamientos"},
-            14: {"nombre": "Palitos de queso x 5", "precio": 12000, "categoria": "Acompañamientos"},
-            15: {"nombre": "Gaseosa 400 ml", "precio": 4500, "categoria": "Bebidas"},
-            16: {"nombre": "Limonada de coco", "precio": 9000, "categoria": "Bebidas"},
-            17: {"nombre": "Jugo natural en agua", "precio": 7000, "categoria": "Bebidas"},
-            18: {"nombre": "Agua sin gas", "precio": 3500, "categoria": "Bebidas"},
-            19: {"nombre": "Brownie con helado", "precio": 12000, "categoria": "Postres"},
-            20: {"nombre": "Copa de helado", "precio": 9000, "categoria": "Postres"},
+            11: {"nombre": "Papas a la francesa", "precio": 8000, "categoria": "Acompañamientos",
+                 "adiciones": ADICIONES_PAPAS},
+            12: {"nombre": "Aros de cebolla", "precio": 9000, "categoria": "Acompañamientos", "adiciones": ADICIONES_AROS},
+            13: {"nombre": "Alitas BBQ x 6", "precio": 18000, "categoria": "Acompañamientos",
+                 "adiciones": ADICIONES_ALITAS},
+            14: {"nombre": "Palitos de queso x 5", "precio": 12000, "categoria": "Acompañamientos",
+                 "adiciones": ADICIONES_PALITOS},
+            15: {"nombre": "Gaseosa 400 ml", "precio": 4500, "categoria": "Bebidas", "adiciones": ADICIONES_GASEOSA},
+            16: {"nombre": "Limonada de coco", "precio": 9000, "categoria": "Bebidas", "adiciones": ADICIONES_JUGO},
+            17: {"nombre": "Jugo natural en agua", "precio": 7000, "categoria": "Bebidas", "adiciones": ADICIONES_JUGO},
+            18: {"nombre": "Agua sin gas", "precio": 3500, "categoria": "Bebidas", "adiciones": ADICIONES_AGUA},
+            19: {"nombre": "Brownie con helado", "precio": 12000, "categoria": "Postres", "adiciones": ADICIONES_POSTRE},
+            20: {"nombre": "Copa de helado", "precio": 9000, "categoria": "Postres", "adiciones": ADICIONES_POSTRE},
         },
         "horario": {d: ("00:00", "00:00") for d in range(7)},  # cierre <= apertura = abierto todo el día
         "zonas": {
@@ -106,10 +122,11 @@ def negocio_demo():
 def _guardar(chat, de, texto):
     # Igual que en WhatsApp real: si trae lista para tocar se ve el cuerpo con su botón; si no, el texto numerado
     filas = texto.filas if isinstance(texto, whatsapp.ConLista) else None
+    boton = texto.boton if filas else None
     texto = texto.cuerpo if filas else str(texto)
     with _candado:
         _buzon.append({"id": next(_ids), "chat": chat, "de": de, "texto": _links_de_pago(texto), "filas": filas,
-                       "hora": datetime.now().strftime("%H:%M")})
+                       "boton": boton, "hora": datetime.now().strftime("%H:%M")})
         del _buzon[:-MAX_MENSAJES]
 
 
