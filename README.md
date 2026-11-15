@@ -31,10 +31,12 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
   | `pedidos` | lo que hay por atender |
   | `pagado 12` / `rechazar 12` | confirmar o rechazar el pago del pedido 12 (se avisa al cliente) |
   | `salio 12` | avisar al cliente que su pedido va en camino |
+  | `entregado 12` | el cliente lo recibió: suma un sello y le pide calificar de 1 a 5 |
   | `cancelar 12` | cancelar el pedido y avisar al cliente (si ya pagó, recuerda devolver el dinero) |
   | `agotado 3` / `disponible 3` | quitar o volver a poner el producto 3 del menú |
   | `menu` | ver el menú como lo ven los clientes |
   | `resumen` | ventas de hoy, lo más vendido y pagos pendientes (`resumen semana`, `resumen mes`) |
+  | `reporte` | el reporte de la semana, el mismo que llega solo cada lunes a las 8 a. m. |
   | `pausa` / `reanudar` | dejar de tomar pedidos nuevos / volver a tomarlos |
   | `ayuda` | la lista de comandos |
 - 🛵 Aviso inmediato al dueño de cada pedido nuevo, pago confirmado o alerta (con plantilla de Meta como
@@ -48,6 +50,20 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
   `borrar mis datos`, que anonimiza los pedidos del cliente sin alterar las ventas del resumen.
 - ⚡ Cola en segundo plano: el servidor le responde a Meta al instante y procesa los mensajes de cada
   cliente en orden.
+
+### Para vender más y que el cliente vuelva
+
+| Función | Cómo se usa | Protección |
+|---|---|---|
+| 🔁 **Repetir** ("lo de siempre") | al saludar, el cliente escribe `repetir` | el total se calcula con los precios de HOY; lo agotado se quita |
+| ➕ **Adiciones** | el dueño las escribe en el panel (Menú): `Tocineta 3000, Sin cebolla` | solo números de la lista; sin enlaces; máximo 8 |
+| 💡 **Sugerencia** | el dueño elige un producto en el panel (Menú) | se ofrece una vez y no si está agotado o ya lo lleva |
+| 📦 **Seguimiento** | el cliente escribe `estado` | cada quien ve solo su propio pedido |
+| ⭐ **Calificaciones** | tras `entregado 12`, el cliente responde de 1 a 5 | una por pedido y solo del cliente de ese pedido; 1-3 llegan en privado al dueño, 4-5 reciben el link de Google |
+| 🎁 **Sellos** | el dueño pone la meta en el panel (Clientes) | solo cuentan entregados, uno por pedido; se gastan y devuelven en la misma transacción |
+| 🎟️ **Cupones** | el dueño los crea en el panel (Clientes); el cliente escribe `cupon AMIGO10` | 1 vez por cliente (aunque borre sus datos), límite de usos atómico, 5 intentos fallidos cada 15 min, máximo 50 % |
+| ⏰ **Programados** | el cliente escribe `programar 7:30 pm` (también con el local cerrado) | mínimo 30 min y máximo 2 días, dentro del horario; recordatorio al dueño 40 min antes |
+| 📈 **Reporte semanal** | llega solo los lunes; `reporte` lo muestra cuando quieras | solo totales, nunca nombres ni teléfonos |
 
 ## Seguridad
 

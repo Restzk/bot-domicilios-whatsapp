@@ -96,6 +96,10 @@
   responder escribiendo. Cuando pagues con link,
   toca el enlace para abrir el pago. Los avisos le llegan al <b>celular del dueño</b>, donde también puede
   escribir comandos como <b>pedidos</b>, <b>salio 1</b> o <b>resumen</b>, o usar el <b>panel del restaurante</b>.
+  <br><b>Lo nuevo:</b> elige una hamburguesa para ver las <b>adiciones</b>; al terminar el bot <b>sugiere una bebida</b>;
+  antes de confirmar prueba <b>cupon BIENVENIDA</b> o <b>programar 8 pm</b>. El dueño escribe <b>entregado 1</b> y el
+  cliente <b>califica</b> (5) y suma un <b>sello</b> (con 3, domicilio gratis). Luego escribe <b>hola</b> y <b>repetir</b>
+  para pedir lo mismo, y el dueño <b>reporte</b> para ver su semana.
 </div>
 
 <main>
@@ -141,8 +145,8 @@
 <script>
 (() => {
   const SUGERENCIAS = {
-    cliente: ["hola", "0", "si", "no", "exacto", "asesor", "borrar mis datos"],
-    dueno: ["pedidos", "resumen", "ayuda", "pausa", "reanudar", "menu"],
+    cliente: ["hola", "0", "si", "no", "exacto", "repetir", "estado", "cupon BIENVENIDA", "programar 8 pm", "5", "asesor", "borrar mis datos"],
+    dueno: ["pedidos", "salio 1", "entregado 1", "resumen", "reporte", "ayuda", "pausa", "reanudar", "menu"],
   };
   let ultimo = 0;
   let esperando = { cliente: false, dueno: false };

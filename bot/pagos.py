@@ -64,6 +64,7 @@ def expirar_pedidos_vencidos():
     for nid, n in config.NEGOCIOS.items():
         if n["pagos"].get("link"):
             db.expirar_links(nid, minutos_expira(n))
+    db.devolver_beneficios()  # un link vencido o rechazado le devuelve al cliente su cupón o sus sellos
 
 
 def expirar_si_toca():
@@ -128,6 +129,8 @@ def procesar_evento_pago(negocio_id, evento, checksum_header=None):
 
     expirar_pedidos_vencidos()
     resultado = db.registrar_pago_wompi(negocio_id, referencia, estado_wompi, monto, moneda, tx.get("id"))
+    if resultado and resultado["estado"] == "RECHAZADO":
+        db.devolver_beneficios()
     # Los avisos van DESPUÉS de cerrar la transacción: mandar un WhatsApp tarda segundos y no debe
     # dejar la base bloqueada para los demás clientes, ni deshacer el pago si el aviso falla.
     # Si el aviso falla se registra y se responde 200 igual: un reintento de Wompi ya no avisaría

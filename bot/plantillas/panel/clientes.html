@@ -1,0 +1,75 @@
+{% extends "panel/base.html" %}
+{% block titulo %}Clientes{% endblock %}
+{% block contenido %}
+<div class="tarjeta">
+  <h1>⭐ Lo que opinan tus clientes</h1>
+  {% if promedio is none %}
+  <p class="suave">Todavía no hay calificaciones. Cuando marques un pedido como <strong>📦 Entregado</strong>, el bot le pide al cliente que califique de 1 a 5.</p>
+  {% else %}
+  <p><strong style="font-size:22px">{{ "%.1f"|format(promedio) }} de 5</strong> <span class="suave">· {{ "1 opinión" if opiniones|length == 1 else (opiniones|length ~ " opiniones") }} de los últimos 30 días</span></p>
+  <table class="responsiva">
+    {% for c in opiniones %}
+    <tr>
+      <td><strong>{{ "⭐" * c.estrellas }}</strong><br><span class="suave">Pedido #{{ c.pedido_id }}</span></td>
+      <td>{{ c.comentario or "" }}{% if not c.comentario %}<span class="suave">Sin comentario</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="suave">Las calificaciones de 4 y 5 reciben tu link de reseñas de Google. Las de 1 a 3 te llegan en privado por WhatsApp para que lo arregles a tiempo.</p>
+  {% endif %}
+</div>
+
+<form method="post" class="tarjeta">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="accion" value="ajustes">
+  <h2>🎁 Tarjeta de sellos y reseñas</h2>
+  <p><label>Pedidos entregados para ganar el domicilio gratis (0 = apagado)<br>
+    <input type="number" name="sellos_meta" value="{{ negocio.sellos_meta or 0 }}" min="0" max="20"></label></p>
+  <p class="suave">Cada pedido que marcas como entregado le suma un sello al cliente. Al completarlos, su siguiente domicilio sale gratis automáticamente.</p>
+  <p><label>Link para dejar reseña en Google (opcional)<br>
+    <input type="text" name="enlace_resenas" value="{{ negocio.enlace_resenas or '' }}" placeholder="https://g.page/r/..."></label></p>
+  <p class="suave">En Google Maps, abre tu negocio → "Pedir reseñas" → copia el link.</p>
+  <p><label><input type="checkbox" name="reporte_semanal" {{ "checked" if negocio.reporte_semanal is not false }}> Mandarme cada lunes el reporte de la semana por WhatsApp</label></p>
+  <p><button class="principal">Guardar</button></p>
+</form>
+
+<div class="tarjeta">
+  <h2>🎟️ Cupones de descuento</h2>
+  <p class="suave">El cliente lo usa escribiendo <strong>cupon CÓDIGO</strong> antes de confirmar. Cada persona lo puede usar una sola vez, y el descuento es sobre los productos (no sobre el domicilio).</p>
+  {% if cupones %}
+  <table class="responsiva">
+    <thead><tr><th>Código</th><th>Descuento</th><th>Usos</th><th>Vence</th><th></th></tr></thead>
+    {% for c in cupones %}
+    {% set vencido = c.vence and c.vence < ahora %}
+    <tr>
+      <td><strong>{{ c.codigo }}</strong>{% if not c.activo %}<br><span class="suave">desactivado</span>{% elif vencido %}<br><span class="suave">vencido</span>{% endif %}</td>
+      <td>{{ (c.valor ~ " %") if c.tipo == "porcentaje" else plata(c.valor) }}</td>
+      <td>{{ c.usos }} de {{ c.usos_max }}</td>
+      <td>{{ hora_local(negocio, c.vence) if c.vence else "No vence" }}</td>
+      <td>{% if c.activo and not vencido %}
+        <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="desactivar_cupon"><input type="hidden" name="codigo" value="{{ c.codigo }}"><button class="peligro">Desactivar</button></form>
+      {% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  <form method="post" style="margin-top:12px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="accion" value="crear_cupon">
+    <h2>Crear un cupón</h2>
+    <p><label>Código (déjalo vacío y el bot inventa uno difícil de adivinar)<br>
+      <input type="text" name="codigo" maxlength="20" placeholder="AMIGO10" style="text-transform:uppercase"></label></p>
+    <p><label>Tipo de descuento<br><select name="tipo">
+      <option value="porcentaje">Porcentaje (%)</option>
+      <option value="valor">Valor fijo en pesos</option>
+    </select></label></p>
+    <p><label>Descuento (de 1 a 50 si es porcentaje, o el valor en pesos)<br>
+      <input type="text" name="valor" inputmode="numeric" placeholder="10" required></label></p>
+    <p><label>¿Cuántas personas lo pueden usar en total?<br>
+      <input type="number" name="usos_max" value="50" min="1" max="10000" required></label></p>
+    <p><label>Días de validez (0 = no vence)<br>
+      <input type="number" name="dias" value="30" min="0" max="365" required></label></p>
+    <p><button class="principal">Crear cupón</button></p>
+  </form>
+</div>
+{% endblock %}

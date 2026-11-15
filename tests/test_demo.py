@@ -8,7 +8,8 @@ from bot import config, db, demo
 
 LLAVES = {"DEMO": "1", "DEMO_WOMPI_PUBLIC": "pub_test_DEMO", "DEMO_WOMPI_INTEGRITY": "demo_integrity",
           "DEMO_WOMPI_EVENTS": "demo_events"}
-PRODUCTO_1 = ["hola", "1", "1", "1", "0"]  # categoría Hamburguesas, producto 1, una unidad, terminar
+# categoría Hamburguesas, producto 1, una unidad, sin adiciones (0), terminar (0), "no gracias" a la bebida sugerida (2)
+PRODUCTO_1 = ["hola", "1", "1", "1", "0", "0", "2"]
 PEDIDO_CON_LINK = [*PRODUCTO_1, "Ana", "1", "Calle 10 #5-20", "3", "si"]  # 22.000 + 4.000
 
 

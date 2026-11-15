@@ -17,7 +17,14 @@ Estados de pago de un pedido:
 Estado de entrega (columna "entrega"):
   NULL            en preparación
   EN_CAMINO       el dueño escribió "salio 12"
+  ENTREGADO       el dueño escribió "entregado 12" (suma un sello y se le pide la calificación al cliente)
   CANCELADO       el dueño escribió "cancelar 12"
+
+Fidelidad:
+  cupones / cupones_usados -> códigos de descuento; un uso por cliente lo impone la base (UNIQUE)
+  sellos                   -> pedidos entregados de cada cliente; al llegar a la meta, domicilio gratis
+  calificaciones           -> 1 a 5 estrellas por pedido entregado
+Los clientes se guardan ahí con su "huella" (cliente_huella), no con el teléfono.
 """
 import hashlib
 import json
@@ -146,10 +153,56 @@ def iniciar_db():
                 creado       TEXT NOT NULL,
                 UNIQUE (negocio_id, telefono)    -- si insiste, no se le avisa otra vez al restaurante
             )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS cupones (
+                negocio_id   TEXT NOT NULL,
+                codigo       TEXT NOT NULL,      -- siempre en MAYÚSCULAS
+                tipo         TEXT NOT NULL,      -- "porcentaje" o "valor"
+                valor        INTEGER NOT NULL,   -- 10 (= 10 %) o 5000 (= $5.000)
+                usos_max     INTEGER NOT NULL,   -- cuántas personas lo pueden usar en total
+                usos         INTEGER NOT NULL DEFAULT 0,
+                vence        TEXT,               -- fecha UTC; NULL = no vence
+                activo       INTEGER NOT NULL DEFAULT 1,
+                creado       TEXT NOT NULL,
+                PRIMARY KEY (negocio_id, codigo)
+            )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS cupones_usados (
+                negocio_id   TEXT NOT NULL,
+                codigo       TEXT NOT NULL,
+                cliente      TEXT NOT NULL,      -- huella del teléfono (no el teléfono): sigue valiendo si borra sus datos
+                pedido_id    INTEGER NOT NULL,
+                UNIQUE (negocio_id, codigo, cliente)  -- un cupón, una vez por cliente: lo impone la base
+            )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS sellos (
+                negocio_id   TEXT NOT NULL,
+                cliente      TEXT NOT NULL,      -- huella del teléfono
+                cuenta       INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (negocio_id, cliente)
+            )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS calificaciones (
+                pedido_id    INTEGER PRIMARY KEY, -- una calificación por pedido
+                negocio_id   TEXT NOT NULL,
+                telefono     TEXT NOT NULL,
+                estrellas    INTEGER,             -- NULL: se pidió y todavía no responde
+                comentario   TEXT,
+                pedida       TEXT NOT NULL,
+                respondida   TEXT
+            )""")
+        con.execute("CREATE INDEX IF NOT EXISTS calificaciones_por_cliente ON calificaciones (negocio_id, telefono)")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
         for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT",
                         "por_devolver INTEGER DEFAULT 0",  # 1: entró plata de un pedido que no va a salir
-                        "pago_tardio INTEGER DEFAULT 0"):  # 1: pagó con el pedido vencido o rechazado
+                        "pago_tardio INTEGER DEFAULT 0",   # 1: pagó con el pedido vencido o rechazado
+                        "entregado TEXT",                  # cuándo se marcó entregado
+                        "descuento INTEGER DEFAULT 0",     # pesos descontados (cupón + domicilio gratis)
+                        "cupon TEXT",                      # código del cupón usado
+                        "premio_sellos INTEGER DEFAULT 0", # sellos que se gastaron en este pedido (domicilio gratis)
+                        "beneficio_devuelto INTEGER DEFAULT 0",  # 1: el cupón/sellos se devolvieron (pedido caído)
+                        "para TEXT",                       # pedido programado: fecha y hora local (ISO)
+                        "recordado INTEGER DEFAULT 0"):    # 1: ya se le recordó al dueño el pedido programado
             _agregar_columna(con, "pedidos", columna)
         # Una conversación crea como máximo un pedido, aunque el cliente mande "si" dos veces a la vez
         con.execute("CREATE UNIQUE INDEX IF NOT EXISTS un_pedido_por_sesion ON pedidos (sesion)")
@@ -201,6 +254,13 @@ def tiene_pedido_activo(negocio_id, telefono):
             (negocio_id, telefono, hace_utc(hours=12))).fetchone() is not None
 
 
+def cliente_huella(negocio_id, telefono):
+    """Una "huella" del cliente: sirve para contar sus sellos y sus cupones usados sin guardar su teléfono.
+    No se puede volver atrás para sacar el teléfono, y sigue igual aunque borre sus datos: así borrar
+    los datos no sirve como truco para volver a usar un cupón."""
+    return hashlib.sha256(f"cliente:{negocio_id}:{telefono}".encode()).hexdigest()[:24]
+
+
 def borrar_datos_cliente(negocio_id, telefono):
     """Derecho de supresión: borra la conversación y anonimiza los pedidos del cliente en este negocio.
     Se conservan productos, totales y fechas (sin datos personales) para que el resumen de ventas siga cuadrando.
@@ -213,6 +273,9 @@ def borrar_datos_cliente(negocio_id, telefono):
         con.execute("DELETE FROM sesiones WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
         con.execute("DELETE FROM mensajes WHERE telefono=?", (telefono,))
         con.execute("DELETE FROM pide_persona WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
+        con.execute("UPDATE calificaciones SET telefono=?, comentario=NULL WHERE negocio_id=? AND telefono=?",
+                    (anonimo, negocio_id, telefono))
+        con.execute("DELETE FROM sellos WHERE negocio_id=? AND cliente=?", (negocio_id, cliente_huella(negocio_id, telefono)))
         return cur.rowcount
 
 
@@ -407,25 +470,208 @@ def borrar_sesion(negocio_id, telefono):
 
 
 # ---------------------------------------------------------------- pedidos
+class BeneficioNoDisponible(Exception):
+    """El cupón o los sellos ya no se pueden usar (otro los gastó, se agotaron o vencieron). El pedido no se crea."""
+    def __init__(self, que):
+        super().__init__(que)
+        self.que = que  # "cupon" o "sellos"
+
+
 def crear_pedido(negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago, estado_pago, referencia,
-                 notas=None, ubicacion=None, sesion=None):
+                 notas=None, ubicacion=None, sesion=None, descuento=0, cupon=None, premio_sellos=0, para=None):
     """Guarda el pedido confirmado. Devuelve (pedido_id, referencia, nuevo).
     "sesion" identifica la conversación: si ya creó un pedido (dos "si" a la vez), se devuelve
-    ese mismo pedido con nuevo=False en lugar de crear otro."""
+    ese mismo pedido con nuevo=False en lugar de crear otro.
+    El cupón y los sellos se GASTAN aquí, en la misma transacción que crea el pedido: o pasa todo o no pasa nada.
+    Si alguno ya no está disponible, lanza BeneficioNoDisponible y el pedido no se guarda."""
     with db() as con:
         try:
             cur = con.execute(
                 "INSERT INTO pedidos (negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago,"
-                " estado_pago, referencia, notas, ubicacion, sesion, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " estado_pago, referencia, notas, ubicacion, sesion, creado, descuento, cupon, premio_sellos, para)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (negocio_id, telefono, nombre, direccion, zona, json.dumps(items, ensure_ascii=False),
-                 total, metodo_pago, estado_pago, referencia, notas, ubicacion, sesion, ahora_utc()))
-            return cur.lastrowid, referencia, True
+                 total, metodo_pago, estado_pago, referencia, notas, ubicacion, sesion, ahora_utc(),
+                 descuento, cupon, premio_sellos, para))
         except sqlite3.IntegrityError:
             if sesion is None:
                 raise
+            cur = None
+        if cur is not None:
+            pedido_id = cur.lastrowid
+            huella = cliente_huella(negocio_id, telefono)
+            if cupon:
+                # Un solo UPDATE que revisa todo a la vez: dos pedidos simultáneos no pueden pasar el límite de usos
+                usado = con.execute(
+                    "UPDATE cupones SET usos=usos+1 WHERE negocio_id=? AND codigo=? AND activo=1 AND usos<usos_max"
+                    " AND (vence IS NULL OR vence>=?)", (negocio_id, cupon, ahora_utc())).rowcount
+                if not usado:
+                    raise BeneficioNoDisponible("cupon")
+                try:
+                    con.execute("INSERT INTO cupones_usados (negocio_id, codigo, cliente, pedido_id) VALUES (?,?,?,?)",
+                                (negocio_id, cupon, huella, pedido_id))
+                except sqlite3.IntegrityError:
+                    raise BeneficioNoDisponible("cupon") from None
+            if premio_sellos:
+                gastados = con.execute("UPDATE sellos SET cuenta=cuenta-? WHERE negocio_id=? AND cliente=? AND cuenta>=?",
+                                       (premio_sellos, negocio_id, huella, premio_sellos)).rowcount
+                if not gastados:
+                    raise BeneficioNoDisponible("sellos")
+            return pedido_id, referencia, True
     with db() as con:
         fila = con.execute("SELECT id, referencia FROM pedidos WHERE sesion=?", (sesion,)).fetchone()
     return fila["id"], fila["referencia"], False
+
+
+def devolver_beneficios():
+    """Si un pedido que usó un cupón o sellos se cae (cancelado, link vencido o pago rechazado), el cliente los
+    recupera. Cada pedido se devuelve una sola vez: primero se "reclama" con beneficio_devuelto=0 -> 1."""
+    with db() as con:
+        caidos = con.execute(
+            "SELECT * FROM pedidos WHERE beneficio_devuelto=0 AND (cupon IS NOT NULL OR premio_sellos>0) AND"
+            " (entrega='CANCELADO' OR estado_pago IN ('EXPIRADO', 'RECHAZADO'))").fetchall()
+        for p in caidos:
+            if not con.execute("UPDATE pedidos SET beneficio_devuelto=1 WHERE id=? AND beneficio_devuelto=0",
+                               (p["id"],)).rowcount:
+                continue
+            if p["cupon"]:
+                con.execute("UPDATE cupones SET usos=usos-1 WHERE negocio_id=? AND codigo=? AND usos>0",
+                            (p["negocio_id"], p["cupon"]))
+                con.execute("DELETE FROM cupones_usados WHERE pedido_id=?", (p["id"],))
+            if p["premio_sellos"] and not p["telefono"].startswith("borrado-"):
+                _sumar_sellos(con, p["negocio_id"], cliente_huella(p["negocio_id"], p["telefono"]), p["premio_sellos"])
+
+
+# ---------------------------------------------------------------- cupones
+def crear_cupon(negocio_id, codigo, tipo, valor, usos_max, vence):
+    """Devuelve False si ya existe un cupón con ese código en este negocio."""
+    with db() as con:
+        try:
+            con.execute("INSERT INTO cupones (negocio_id, codigo, tipo, valor, usos_max, vence, creado)"
+                        " VALUES (?,?,?,?,?,?,?)", (negocio_id, codigo, tipo, valor, usos_max, vence, ahora_utc()))
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+
+def cupones(negocio_id):
+    with db() as con:
+        return con.execute("SELECT * FROM cupones WHERE negocio_id=? ORDER BY activo DESC, creado DESC",
+                           (negocio_id,)).fetchall()
+
+
+def hay_cupones_activos(negocio_id):
+    with db() as con:
+        return con.execute("SELECT 1 FROM cupones WHERE negocio_id=? AND activo=1 AND usos<usos_max"
+                           " AND (vence IS NULL OR vence>=?) LIMIT 1", (negocio_id, ahora_utc())).fetchone() is not None
+
+
+def desactivar_cupon(negocio_id, codigo):
+    with db() as con:
+        return con.execute("UPDATE cupones SET activo=0 WHERE negocio_id=? AND codigo=? AND activo=1",
+                           (negocio_id, codigo)).rowcount == 1
+
+
+def revisar_cupon(negocio_id, codigo, telefono):
+    """(cupón, None) si este cliente lo puede usar ahora, o (None, motivo). Solo revisa: se gasta en crear_pedido."""
+    with db() as con:
+        c = con.execute("SELECT * FROM cupones WHERE negocio_id=? AND codigo=?", (negocio_id, codigo)).fetchone()
+        if c is None or not c["activo"]:
+            return None, "no_existe"
+        if c["vence"] and c["vence"] < ahora_utc():
+            return None, "vencido"
+        if c["usos"] >= c["usos_max"]:
+            return None, "agotado"
+        ya = con.execute("SELECT 1 FROM cupones_usados WHERE negocio_id=? AND codigo=? AND cliente=?",
+                         (negocio_id, codigo, cliente_huella(negocio_id, telefono))).fetchone()
+    return (None, "usado") if ya else (c, None)
+
+
+# ---------------------------------------------------------------- sellos
+def _sumar_sellos(con, negocio_id, cliente, cantidad):
+    con.execute("INSERT INTO sellos (negocio_id, cliente, cuenta) VALUES (?, ?, ?) "
+                "ON CONFLICT(negocio_id, cliente) DO UPDATE SET cuenta=cuenta+excluded.cuenta",
+                (negocio_id, cliente, cantidad))
+
+
+def sellos(negocio_id, telefono):
+    with db() as con:
+        fila = con.execute("SELECT cuenta FROM sellos WHERE negocio_id=? AND cliente=?",
+                           (negocio_id, cliente_huella(negocio_id, telefono))).fetchone()
+    return fila["cuenta"] if fila else 0
+
+
+# ---------------------------------------------------------------- calificaciones
+def pedir_calificacion(negocio_id, pedido_id, telefono):
+    with db() as con:
+        con.execute("INSERT OR IGNORE INTO calificaciones (pedido_id, negocio_id, telefono, pedida) VALUES (?,?,?,?)",
+                    (pedido_id, negocio_id, telefono, ahora_utc()))
+
+
+def calificacion_pendiente(negocio_id, telefono):
+    """El pedido entregado más reciente de este cliente que espera calificación (de las últimas 24 h), o None."""
+    with db() as con:
+        return con.execute("SELECT * FROM calificaciones WHERE negocio_id=? AND telefono=? AND estrellas IS NULL"
+                           " AND pedida >= ? ORDER BY pedido_id DESC LIMIT 1",
+                           (negocio_id, telefono, hace_utc(hours=24))).fetchone()
+
+
+def calificar(negocio_id, pedido_id, telefono, estrellas):
+    """Guarda las estrellas. Solo una vez por pedido y solo el cliente de ese pedido. True si se guardó."""
+    with db() as con:
+        return con.execute("UPDATE calificaciones SET estrellas=?, respondida=? WHERE pedido_id=? AND negocio_id=?"
+                           " AND telefono=? AND estrellas IS NULL",
+                           (estrellas, ahora_utc(), pedido_id, negocio_id, telefono)).rowcount == 1
+
+
+def comentar_calificacion(negocio_id, pedido_id, telefono, comentario):
+    with db() as con:
+        return con.execute("UPDATE calificaciones SET comentario=? WHERE pedido_id=? AND negocio_id=? AND telefono=?"
+                           " AND estrellas IS NOT NULL AND comentario IS NULL",
+                           (comentario, pedido_id, negocio_id, telefono)).rowcount == 1
+
+
+def calificaciones_desde(negocio_id, desde_utc):
+    with db() as con:
+        return con.execute("SELECT * FROM calificaciones WHERE negocio_id=? AND estrellas IS NOT NULL"
+                           " AND respondida >= ? ORDER BY pedido_id DESC", (negocio_id, desde_utc)).fetchall()
+
+
+# ---------------------------------------------------------------- clientes que vuelven
+def ultimo_pedido_vendido(negocio_id, telefono):
+    """El último pedido que de verdad se vendió a este cliente (para "repetir")."""
+    with db() as con:
+        return con.execute(
+            "SELECT * FROM pedidos WHERE negocio_id=? AND telefono=? AND entrega IS NOT 'CANCELADO'"
+            f" AND estado_pago IN {_sql_en(VENDIDO)} ORDER BY id DESC LIMIT 1", (negocio_id, telefono)).fetchone()
+
+
+def clientes_que_repiten(negocio_id, telefonos):
+    """Cuántos de estos teléfonos tienen 2 o más pedidos vendidos en este negocio (en toda la historia)."""
+    telefonos = list(telefonos)
+    if not telefonos:
+        return 0
+    marcas = ",".join("?" * len(telefonos))
+    with db() as con:
+        return con.execute(
+            f"SELECT COUNT(*) FROM (SELECT telefono FROM pedidos WHERE negocio_id=? AND telefono IN ({marcas})"
+            f" AND entrega IS NOT 'CANCELADO' AND estado_pago IN {_sql_en(VENDIDO)}"
+            " GROUP BY telefono HAVING COUNT(*) >= 2)", [negocio_id, *telefonos]).fetchone()[0]
+
+
+# ---------------------------------------------------------------- pedidos programados
+def programados_por_recordar(minutos):
+    """Pedidos programados que empiezan dentro de "minutos" y todavía no se le recordaron al dueño.
+    "para" se guarda en UTC con el mismo formato que ahora_utc(), así se compara como texto."""
+    with db() as con:
+        return con.execute(
+            "SELECT * FROM pedidos WHERE para IS NOT NULL AND recordado=0 AND para <= ? AND entrega IS NULL"
+            f" AND estado_pago IN {_sql_en(VENDIDO)}", (hace_utc(minutes=-minutos),)).fetchall()
+
+
+def marcar_recordado(pedido_id):
+    with db() as con:
+        return con.execute("UPDATE pedidos SET recordado=1 WHERE id=? AND recordado=0", (pedido_id,)).rowcount == 1
 
 
 def estado_pedido(pedido_id):
@@ -449,6 +695,14 @@ def ultimo_pedido(negocio_id, telefono, metodo=None, estado=None):
         return con.execute(sql + " ORDER BY id DESC LIMIT 1", params).fetchone()
 
 
+def pedido_reciente(negocio_id, telefono, horas=24):
+    """El pedido más reciente de ESTE cliente en las últimas horas (para el comando *estado*).
+    Siempre filtra por su propio teléfono: nadie puede ver el pedido de otra persona."""
+    with db() as con:
+        return con.execute("SELECT * FROM pedidos WHERE negocio_id=? AND telefono=? AND creado >= ?"
+                           " ORDER BY id DESC LIMIT 1", (negocio_id, telefono, hace_utc(hours=horas))).fetchone()
+
+
 def transferencia_pendiente(negocio_id, telefono):
     """El pedido por transferencia más reciente de este cliente que aún no se paga (o None)."""
     return ultimo_pedido(negocio_id, telefono, metodo="transferencia", estado="PENDIENTE")
@@ -464,7 +718,8 @@ def pedido_por_referencia(negocio_id, referencia):
 def reiniciar_negocio(negocio_id, telefonos=()):
     """Borra pedidos, conversaciones, agotados y pausa de UN negocio (solo para el de demostración)."""
     with db() as con:
-        for tabla in ("pedidos", "sesiones", "agotados", "pausas", "pide_persona"):
+        for tabla in ("pedidos", "sesiones", "agotados", "pausas", "pide_persona", "cupones", "cupones_usados",
+                      "sellos", "calificaciones"):
             con.execute(f"DELETE FROM {tabla} WHERE negocio_id=?", (negocio_id,))
         con.executemany("DELETE FROM mensajes WHERE telefono=?", [(t,) for t in telefonos])
         # Si ya no queda ningún pedido de nadie, la numeración vuelve a empezar en #1 (solo pasa en la base de la demo)
@@ -548,22 +803,34 @@ def pedidos_por_atender(negocio_id, limite=15):
     """Lo que el dueño tiene que mirar: pagos por verificar y pedidos de las últimas 12 horas."""
     with db() as con:
         return con.execute(
-            f"SELECT * FROM pedidos WHERE negocio_id=? AND (estado_pago IN {_sql_en(ESPERANDO_PAGO)} OR creado >= ?)"
-            " AND estado_pago NOT IN ('EXPIRADO', 'RECHAZADO') AND entrega IS NOT 'CANCELADO'"
-            " ORDER BY id DESC LIMIT ?", (negocio_id, hace_utc(hours=12), limite)).fetchall()
+            f"SELECT * FROM pedidos WHERE negocio_id=? AND (estado_pago IN {_sql_en(ESPERANDO_PAGO)} OR creado >= ?"
+            " OR para >= ?) AND estado_pago NOT IN ('EXPIRADO', 'RECHAZADO')"
+            " AND entrega IS NOT 'CANCELADO' AND entrega IS NOT 'ENTREGADO'"
+            " ORDER BY id DESC LIMIT ?", (negocio_id, hace_utc(hours=12), hace_utc(hours=2), limite)).fetchall()
 
 
-def marcar_entrega(negocio_id, pedido_id, entrega):
-    """EN_CAMINO solo para pedidos pagados (o en efectivo) que aún no salen; CANCELADO para cualquiera
-    que no esté ya cancelado. Devuelve True si cambió algo."""
+def marcar_entrega(negocio_id, pedido_id, entrega, sumar_sello=False):
+    """EN_CAMINO solo para pedidos pagados (o en efectivo) que aún no salen; ENTREGADO para pedidos pagados
+    que no estén entregados ni cancelados; CANCELADO para cualquiera que no esté cancelado ni entregado.
+    Con ENTREGADO y sumar_sello, el cliente gana un sello en la MISMA transacción: como el UPDATE solo pasa
+    una vez por pedido, nunca se suman dos sellos por el mismo pedido. Devuelve True si cambió algo."""
     with db() as con:
         if entrega == "EN_CAMINO":
             cur = con.execute(
                 "UPDATE pedidos SET entrega='EN_CAMINO', despachado=? WHERE id=? AND negocio_id=? AND entrega IS NULL"
                 f" AND estado_pago IN {_sql_en(VENDIDO)}", (ahora_utc(), pedido_id, negocio_id))
+        elif entrega == "ENTREGADO":
+            cur = con.execute(
+                "UPDATE pedidos SET entrega='ENTREGADO', entregado=? WHERE id=? AND negocio_id=?"
+                f" AND (entrega IS NULL OR entrega='EN_CAMINO') AND estado_pago IN {_sql_en(VENDIDO)}",
+                (ahora_utc(), pedido_id, negocio_id))
+            if cur.rowcount == 1 and sumar_sello:
+                telefono = con.execute("SELECT telefono FROM pedidos WHERE id=?", (pedido_id,)).fetchone()["telefono"]
+                if not telefono.startswith("borrado-"):
+                    _sumar_sellos(con, negocio_id, cliente_huella(negocio_id, telefono), 1)
         else:
             cur = con.execute("UPDATE pedidos SET entrega='CANCELADO' WHERE id=? AND negocio_id=?"
-                              " AND entrega IS NOT 'CANCELADO'", (pedido_id, negocio_id))
+                              " AND (entrega IS NULL OR entrega='EN_CAMINO')", (pedido_id, negocio_id))
         return cur.rowcount == 1
 
 

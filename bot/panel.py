@@ -25,7 +25,7 @@ from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, rend
                    url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import config, db, dueno, negocios, pagos, whatsapp
+from . import config, db, dueno, flujo, negocios, pagos, textos, whatsapp
 from .calculos import plata
 
 log = logging.getLogger("domicilios")
@@ -36,14 +36,17 @@ VENTANA_INTENTOS = 15 * 60     # los intentos fallidos se cuentan en esta ventan
 INTENTOS_MAX_IP = 5            # por dirección IP: frena a quien prueba claves desde un lugar
 INTENTOS_MAX_NEGOCIO = 10      # por negocio: frena a quien ataca un restaurante desde muchas IP
                                # (más alto, para que un atacante no deje sin panel al dueño tan fácil)
-ACCIONES = ("pagado", "rechazar", "salio", "cancelar", "devuelto")
+ACCIONES = ("pagado", "rechazar", "salio", "entregado", "cancelar", "devuelto")
 # Cómo se le muestran al dueño los estados internos (en vez de "APROBADO · EN_CAMINO")
 NOMBRE_METODO = {"efectivo": "💵 Efectivo", "transferencia": "🏦 Transferencia", "link": "💳 Link de pago"}
 NOMBRE_ESTADO = {"CONTRA_ENTREGA": "Se cobra al entregar", "PENDIENTE": "⏳ Esperando pago", "APROBADO": "✅ Pagado",
                  "REVISAR": "⚠️ Revisar el pago", "RECHAZADO": "❌ Pago rechazado", "EXPIRADO": "Link vencido"}
-NOMBRE_ENTREGA = {"EN_CAMINO": "🛵 En camino", "CANCELADO": "🚫 Cancelado"}
+NOMBRE_ENTREGA = {"EN_CAMINO": "🛵 En camino", "ENTREGADO": "✅ Entregado", "CANCELADO": "🚫 Cancelado"}
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MAX_CATEGORIA = whatsapp.MAX_TITULO  # para que el nombre se vea completo en la lista para tocar
+MAX_ADICIONES = 8                    # por producto: más opciones confunden en WhatsApp
+ADICION = re.compile(r"(.+?)(?:\s*\+?\s*\$?\s*([0-9][0-9.]*))?")  # "Tocineta 3.000" o "Sin cebolla"
+CODIGO_CUPON = re.compile(r"[A-Z0-9-]{4,20}")
 _HASH_FALSO = generate_password_hash(secrets.token_urlsafe(16))  # para negocios que no existen (ver entrar)
 
 
@@ -92,7 +95,7 @@ def cabeceras(respuesta):
 def para_plantillas():
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(32)
-    return {"csrf": session["csrf"], "plata": plata}
+    return {"csrf": session["csrf"], "plata": plata, "hora_local": textos.hora_local}
 
 
 @bp.app_template_filter("fromjson")
@@ -236,16 +239,36 @@ def _texto(valor, maximo):
     return limpio if 1 <= len(limpio) <= maximo else None
 
 
+def _leer_adiciones(texto):
+    """"Tocineta 3000, Queso extra 2.500, Sin cebolla" -> [{"nombre", "precio"}], o None si algo está mal.
+    Sin precio = gratis (sirve para opciones como "Sin cebolla" o "Término medio")."""
+    adiciones = []
+    for parte in (texto or "").split(","):
+        parte = " ".join(parte.split())
+        if not parte:
+            continue
+        m = ADICION.fullmatch(parte)
+        nombre = m.group(1).strip() if m else ""
+        precio = _entero(m.group(2), 0, 1_000_000) if m and m.group(2) else 0
+        if not 1 <= len(nombre) <= 30 or precio is None or flujo.ENLACE.search(nombre):
+            return None
+        adiciones.append({"nombre": nombre, "precio": precio})
+    return adiciones if len(adiciones) <= MAX_ADICIONES else None
+
+
 def _leer_producto(form, sufijo):
-    """Un producto del formulario del menú, o None si algo está mal. La categoría es opcional."""
+    """Un producto del formulario del menú, o None si algo está mal. La categoría y las adiciones son opcionales."""
     nombre = _texto(form.get(f"nombre_{sufijo}"), 60)
     precio = _entero(form.get(f"precio_{sufijo}"), 0, 10_000_000)
     categoria = " ".join((form.get(f"categoria_{sufijo}") or "").split())
-    if nombre is None or precio is None or len(categoria) > MAX_CATEGORIA:
+    adiciones = _leer_adiciones(form.get(f"adiciones_{sufijo}"))
+    if nombre is None or precio is None or len(categoria) > MAX_CATEGORIA or adiciones is None:
         return None
     producto = {"nombre": nombre, "precio": precio}
     if categoria:
         producto["categoria"] = categoria
+    if adiciones:
+        producto["adiciones"] = adiciones
     return producto
 
 
@@ -263,18 +286,22 @@ def menu(negocio_id, negocio):
                 continue
             producto = _leer_producto(request.form, f"{num}")
             if producto is None:
-                errores.append(f"Producto {num}: revisa el nombre, el precio y la categoría (máximo {MAX_CATEGORIA} letras).")
+                errores.append(f"Producto {num}: revisa el nombre, el precio, la categoría (máximo {MAX_CATEGORIA} letras) "
+                               f"y las adiciones (máximo {MAX_ADICIONES}, ej: Tocineta 3000, Sin cebolla).")
                 continue
             nuevo["menu"][num] = producto
             agotados[num] = bool(request.form.get(f"agotado_{num}"))
         if request.form.get("nombre_nuevo"):
             producto = _leer_producto(request.form, "nuevo")
             if producto is None:
-                errores.append(f"Producto nuevo: revisa el nombre, el precio y la categoría (máximo {MAX_CATEGORIA} letras).")
+                errores.append(f"Producto nuevo: revisa el nombre, el precio, la categoría (máximo {MAX_CATEGORIA} letras) "
+                               f"y las adiciones (máximo {MAX_ADICIONES}).")
             else:
                 nuevo["menu"][max(nuevo["menu"], default=0) + 1] = producto
         if not nuevo["menu"]:
             errores.append("El menú no puede quedar vacío.")
+        sugerencia = _entero(request.form.get("sugerencia"), 0, 10_000)
+        nuevo["sugerencia"] = sugerencia if sugerencia in nuevo["menu"] else None
         if errores:
             for e in errores:
                 flash(e)
@@ -389,3 +416,72 @@ def _leer_zona(form, patron):
     if nombre is None or costo is None or minimo is None:
         return None
     return {"nombre": nombre, "costo": costo, "minimo": minimo}
+
+
+# ---------------------------------------------------------------- clientes fieles (sellos, cupones, reseñas)
+@bp.route("/clientes", methods=["GET", "POST"])
+@requiere_entrar
+def clientes(negocio_id, negocio):
+    if request.method == "POST":
+        accion = request.form.get("accion")
+        if accion == "ajustes":
+            _guardar_ajustes_clientes(negocio_id, negocio, request.form)
+        elif accion == "crear_cupon":
+            _crear_cupon(negocio_id, request.form)
+        elif accion == "desactivar_cupon":
+            codigo = (request.form.get("codigo") or "").upper()
+            flash("🛑 Cupón desactivado." if db.desactivar_cupon(negocio_id, codigo) else "Ese cupón ya no estaba activo.")
+        return redirect(url_for("panel.clientes"))
+    opiniones = db.calificaciones_desde(negocio_id, db.hace_utc(days=30))
+    promedio = sum(c["estrellas"] for c in opiniones) / len(opiniones) if opiniones else None
+    return render_template("panel/clientes.html", negocio=negocio, cupones=db.cupones(negocio_id),
+                           opiniones=opiniones[:20], promedio=promedio, ahora=db.ahora_utc())
+
+
+def _guardar_ajustes_clientes(negocio_id, negocio, form):
+    nuevo = copy.deepcopy(negocio)
+    meta = _entero(form.get("sellos_meta"), 0, 20)
+    resenas = (form.get("enlace_resenas") or "").strip()
+    errores = []
+    if meta is None:
+        errores.append("Los sellos para el premio van de 0 (apagado) a 20.")
+    if resenas and not re.fullmatch(r"https://[^\s<>\"]{4,300}", resenas):
+        errores.append("El link de reseñas debe empezar por https:// (cópialo de tu perfil de Google).")
+    if errores:
+        for e in errores:
+            flash(e)
+        return
+    nuevo["sellos_meta"] = meta
+    nuevo["enlace_resenas"] = resenas or None
+    nuevo["reporte_semanal"] = bool(form.get("reporte_semanal"))
+    negocios.guardar(negocio_id, nuevo)
+    flash("✅ Ajustes guardados.")
+
+
+def _crear_cupon(negocio_id, form):
+    """Valida todo antes de crear. Si el código se deja vacío, se inventa uno al azar (difícil de adivinar)."""
+    codigo = (form.get("codigo") or "").strip().upper() or secrets.token_hex(4).upper()
+    tipo = form.get("tipo")
+    valor = _entero(form.get("valor"), 1, 50 if tipo == "porcentaje" else 1_000_000)
+    usos = _entero(form.get("usos_max"), 1, 10_000)
+    dias = _entero(form.get("dias"), 0, 365)
+    errores = []
+    if not CODIGO_CUPON.fullmatch(codigo):
+        errores.append("El código debe tener de 4 a 20 letras o números, sin espacios (ej: AMIGO10).")
+    if tipo not in ("porcentaje", "valor"):
+        errores.append("Elige si el cupón es un porcentaje o un valor en pesos.")
+    if valor is None:
+        errores.append("El descuento debe ser de 1 a 50 % (o un valor en pesos).")
+    if usos is None:
+        errores.append("¿Cuántas personas lo pueden usar? Escribe un número de 1 a 10.000.")
+    if dias is None:
+        errores.append("Los días de validez van de 0 (no vence) a 365.")
+    if errores:
+        for e in errores:
+            flash(e)
+        return
+    vence = db.hace_utc(days=-dias) if dias else None
+    if db.crear_cupon(negocio_id, codigo, tipo, valor, usos, vence):
+        flash(f"🎟️ Cupón {codigo} creado. Tus clientes lo usan escribiendo: cupon {codigo}")
+    else:
+        flash(f"Ya existe un cupón {codigo}. Usa otro código.")

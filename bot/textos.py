@@ -1,6 +1,9 @@
 """TEXTOS: todo lo que el bot le escribe al cliente. Si quieres cambiar el tono, cámbialo aquí."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 from . import config, pagos
-from .calculos import plata, total
+from .calculos import descuento_cupon, domicilio, extras_elegidos, plata, precio_unidad, subtotal, total
 from .whatsapp import MAX_FILAS, MAX_TITULO, ConLista, fila
 
 MAX_SIN_CATEGORIAS = 10  # hasta esta cantidad de productos se muestran todos juntos, sin pasar por categorías
@@ -172,20 +175,57 @@ def texto_cambio(negocio, s):
     return ""
 
 
-def texto_resumen(negocio, s):
+def nombre_con_extras(nombre, extras):
+    """"Hamburguesa" + [Tocineta, Sin cebolla] -> "Hamburguesa (+ Tocineta, Sin cebolla)"."""
+    if not extras:
+        return nombre
+    return f"{nombre} (+ {', '.join(e['nombre'] for e in extras)})"
+
+
+def texto_item(it):
+    """Una línea de un pedido guardado: "2 x Hamburguesa (+ Tocineta)". it viene de pedidos.items (JSON)."""
+    return f"{it['cantidad']} x {nombre_con_extras(it['nombre'], it.get('extras'))}"
+
+
+def texto_adiciones(negocio, num, unidades=1):
+    """La pregunta de adiciones de un producto: "¿Le agregas algo?" con la lista numerada."""
+    item = negocio["menu"][num]
+    aplica = f" (aplica a tus {unidades} unidades)" if unidades > 1 else ""
+    lineas = [f"➕ ¿Le agregas algo a tu *{item['nombre']}*?{aplica}", ""]
+    for i, a in enumerate(item.get("adiciones") or [], start=1):
+        lineas.append(f"{i}. {a['nombre']}" + (f" +{plata(a['precio'])}" if a["precio"] else ""))
+    lineas += ["", "Escribe los números separados por coma (ej: *1,3*), o *0* si no quieres nada."]
+    return "\n".join(lineas)
+
+
+def hora_local(negocio, utc_iso):
+    """"2026-11-15T00:30:00+00:00" -> "sáb 7:30 p. m." en la hora del negocio."""
+    momento = datetime.fromisoformat(utc_iso).astimezone(ZoneInfo(negocio["zona_horaria"]))
+    dia = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"][momento.weekday()]
+    hora = momento.strftime("%I:%M").lstrip("0")
+    return f"{dia} {hora} {'a. m.' if momento.hour < 12 else 'p. m.'}"
+
+
+def texto_resumen(negocio, s, hay_cupones=False):
     zona = negocio["zonas"][s["zona"]]
     lineas = ["🧾 *Resumen de tu pedido*"]
     for num, cant in s["carrito"].items():
-        item = negocio["menu"][num]
-        lineas.append(f"• {cant} x {item['nombre']} = {plata(item['precio'] * cant)}")
+        nombre = nombre_con_extras(negocio["menu"][num]["nombre"], extras_elegidos(negocio, s, num))
+        lineas.append(f"• {cant} x {nombre} = {plata(precio_unidad(negocio, s, num) * cant)}")
+    lineas.append(f"Domicilio ({zona['nombre']}): {plata(zona['costo'])}")
+    if s.get("premio_sellos"):
+        lineas.append(f"🎁 Domicilio GRATIS por tus sellos: -{plata(domicilio(negocio, s))}")
+    if s.get("cupon"):
+        lineas.append(f"🎟️ Cupón {s['cupon']['codigo']}: -{plata(descuento_cupon(subtotal(negocio, s), s['cupon']))}")
     lineas += [
-        f"Domicilio ({zona['nombre']}): {plata(zona['costo'])}",
         f"*Total: {plata(total(negocio, s))}*",
         "",
         f"👤 {s['nombre']}",
         f"📍 {zona['nombre']}, {s['direccion']}" + (" (ubicación enviada ✅)" if s.get("ubicacion") else ""),
         f"💳 {config.NOMBRE_PAGO[s['pago']]}" + texto_cambio(negocio, s),
     ]
+    if s.get("para"):
+        lineas.append(f"⏰ Programado para: *{hora_local(negocio, s['para'])}*")
     if s.get("notas"):
         lineas.append(f"📝 Nota: {s['notas']}")
     lineas += [
@@ -194,7 +234,45 @@ def texto_resumen(negocio, s):
         "Si quieres, antes escribe una nota para la cocina (ej: _sin cebolla_)." if not s.get("notas")
         else "Para cambiar la nota, escribe la nueva.",
     ]
+    if hay_cupones and not s.get("cupon"):
+        lineas.append("🎟️ ¿Tienes un cupón? Escribe *cupon* y el código (ej: _cupon AMIGO10_).")
+    if not s.get("para"):
+        lineas.append("⏰ ¿Lo quieres para más tarde? Escribe *programar* y la hora (ej: _programar 7:30 pm_).")
     return "\n".join(lineas)
+
+
+ETAPAS = ("Recibido", "En preparación", "En camino", "Entregado")
+
+
+def etapa_del_pedido(pedido):
+    """En qué etapa va: 0 recibido (esperando pago), 1 en preparación, 2 en camino, 3 entregado."""
+    if pedido["entrega"] == "ENTREGADO":
+        return 3
+    if pedido["entrega"] == "EN_CAMINO":
+        return 2
+    return 1 if pedido["estado_pago"] in ("CONTRA_ENTREGA", "APROBADO") else 0
+
+
+def linea_de_tiempo(pedido):
+    """✅ Recibido → ✅ En preparación → 🛵 En camino → ⬜ Entregado"""
+    actual = etapa_del_pedido(pedido)
+    partes = []
+    for i, nombre in enumerate(ETAPAS):
+        if i < actual or (i == actual == 3):
+            icono = "✅"
+        elif i == actual:
+            icono = "🛵" if i == 2 else "👨‍🍳" if i == 1 else "⏳"
+        else:
+            icono = "⬜"
+        partes.append(f"{icono} {nombre}")
+    return "\n".join(partes)
+
+
+def texto_sellos(cuenta, meta):
+    """Cómo va la tarjeta de sellos del cliente."""
+    if cuenta >= meta:
+        return f"🎁 ¡Completaste tus {meta} sellos! Tu próximo domicilio es *GRATIS*."
+    return f"⭐ Llevas {cuenta} de {meta} sellos. Al completar {meta}, tu domicilio es gratis."
 
 
 def link_mapa(ubicacion):
@@ -207,18 +285,23 @@ def tiempo_entrega(negocio):
 
 def texto_confirmacion(negocio, s):
     valor = plata(total(negocio, s))
+    seguimiento = "\n\n📦 Escribe *estado* cuando quieras para ver cómo va tu pedido."
+    if s.get("para"):  # sin punto final: la hora ya termina en "p. m."
+        cuando = f"⏰ Lo tendremos listo para el *{hora_local(negocio, s['para'])}*"
+    else:
+        cuando = f"Llegará en aproximadamente {tiempo_entrega(negocio)}."
     if s["pago"] == "efectivo":
-        return (f"🎉 ¡Pedido confirmado! Llegará en aproximadamente {tiempo_entrega(negocio)}. "
-                f"Pagas {valor} en efectivo al recibirlo.")
+        return f"🎉 ¡Pedido confirmado! {cuando}\nPagas {valor} en efectivo al recibirlo.{seguimiento}"
     if s["pago"] == "transferencia":
         return (f"🎉 ¡Pedido recibido! Para despacharlo, transfiere *{valor}* a:\n"
                 f"{negocio['pagos']['transferencia']}\n\n"
                 f"Luego envía la captura del comprobante por este chat. "
-                f"Cuando el negocio la verifique, tu pedido sale (≈ {tiempo_entrega(negocio)}).")
+                f"Cuando el negocio la verifique, tu pedido sale (≈ {tiempo_entrega(negocio)}).{seguimiento}")
     link = pagos.generar_link_pago(negocio, total(negocio, s), s["referencia"])
     minutos = pagos.minutos_expira(negocio)
+    sale = cuando if s.get("para") else f"Tu pedido sale apenas se confirme (≈ {tiempo_entrega(negocio)})."
     return (f"🎉 ¡Pedido recibido! Paga *{valor}* en este link (vale por {minutos} minutos):\n{link}\n\n"
-            f"Apenas se confirme el pago te avisamos aquí y tu pedido sale (≈ {tiempo_entrega(negocio)}).")
+            f"Apenas se confirme el pago te avisamos aquí. {sale}{seguimiento}")
 
 
 def texto_resultado_pago(negocio, resultado):
@@ -227,6 +310,10 @@ def texto_resultado_pago(negocio, resultado):
         extra = (" Como tu pedido ya estaba cerrado (link vencido o pago anterior rechazado), "
                  "el negocio confirmará contigo antes de despachar."
                  if resultado["tardio"] else "")
+        pedido = resultado.get("pedido")
+        para = pedido["para"] if pedido is not None and "para" in pedido.keys() else None
+        if para:
+            return f"✅ ¡Pago recibido! Tu pedido quedó programado para el *{hora_local(negocio, para)}*.{extra}"
         return f"✅ ¡Pago recibido! Tu pedido ya está en preparación (≈ {tiempo_entrega(negocio)}).{extra}"
     if resultado["estado"] == "REVISAR":
         return "Recibimos tu pago, pero el valor no coincide con el pedido. El negocio se comunicará contigo."

@@ -12,8 +12,8 @@ import json
 import os
 
 from . import config, whatsapp
-from .calculos import plata, total
-from .textos import link_mapa, texto_cambio
+from .calculos import items_del_carrito, plata, total
+from .textos import hora_local, link_mapa, texto_cambio, texto_item
 
 
 def _a_consola(texto):
@@ -44,15 +44,23 @@ def _avisar(negocio, texto, imagen=None, resumen=None):
                                   negocio.get("plantilla_idioma", "es"), [resumen or texto.splitlines()[0]])
 
 
-def _lineas_pedido(nombre, telefono, zona, direccion, ubicacion, notas, items):
+def _lineas_pedido(nombre, telefono, zona, direccion, ubicacion, notas, items, negocio=None, para=None):
     """El cuerpo común de los avisos de pedido: cliente, entrega y productos.
-    items: [{"nombre": ..., "cantidad": ...}], igual que se guarda en la base."""
-    lineas = [f"  cliente: {nombre}  tel: {telefono}", f"  entrega: {zona}, {direccion}"]
+    items: [{"nombre": ..., "cantidad": ..., "extras": [...]}], igual que se guarda en la base."""
+    lineas = []
+    if para and negocio:
+        lineas.append(f"  ⏰ PROGRAMADO para {hora_local(negocio, para)} (no es para ya)")
+    lineas += [f"  cliente: {nombre}  tel: {telefono}", f"  entrega: {zona}, {direccion}"]
     if ubicacion:
         lineas.append(f"  mapa: {link_mapa(ubicacion)}")
     if notas:
         lineas.append(f"  📝 NOTA: {notas}")
-    return lineas + [f"  {it['cantidad']} x {it['nombre']}" for it in items]
+    return lineas + [f"  {texto_item(it)}" for it in items]
+
+
+def _linea_descuento(descuento, cupon=None, premio_sellos=0):
+    partes = ([f"cupón {cupon}"] if cupon else []) + (["domicilio gratis por sellos"] if premio_sellos else [])
+    return f"  descuento: -{plata(descuento)} ({', '.join(partes)})" if descuento else None
 
 
 def nuevo_pedido(negocio, telefono, s):
@@ -63,10 +71,14 @@ def nuevo_pedido(negocio, telefono, s):
         pago = f"COBRAR AL ENTREGAR {valor}{texto_cambio(negocio, s)}"
     else:
         pago = f"{config.NOMBRE_PAGO[s['pago']]} {valor}  (PENDIENTE: no despachar hasta ver el pago)"
-    items = [{"nombre": negocio["menu"][num]["nombre"], "cantidad": cant} for num, cant in s["carrito"].items()]
     lineas = [f"🛵 [NUEVO PEDIDO #{s['pedido_id']}] {negocio['nombre']}"]
     lineas += _lineas_pedido(s["nombre"], telefono, zona["nombre"], s["direccion"],
-                             s.get("ubicacion"), s.get("notas"), items)
+                             s.get("ubicacion"), s.get("notas"), items_del_carrito(negocio, s), negocio, s.get("para"))
+    sin_descuento = sum(it["precio"] * it["cantidad"] for it in items_del_carrito(negocio, s)) + zona["costo"]
+    descuento = _linea_descuento(sin_descuento - total(negocio, s), (s.get("cupon") or {}).get("codigo"),
+                                 s.get("premio_sellos"))
+    if descuento:
+        lineas.append(descuento)
     lineas.append(f"  pago: {pago}")
     if s["pago"] == "transferencia":
         lineas.append(f"  Cuando veas la plata en tu cuenta escribe: pagado {s['pedido_id']}")
@@ -83,7 +95,10 @@ def pedido_pagado(negocio, pedido, tardio=False):
         lineas.append("  OJO: el pago llegó con el pedido vencido, rechazado o cancelado. "
                       "Confirma con el cliente antes de despachar.")
     lineas += _lineas_pedido(pedido["nombre"], pedido["telefono"], pedido["zona"], pedido["direccion"],
-                             pedido["ubicacion"], pedido["notas"], json.loads(pedido["items"]))
+                             pedido["ubicacion"], pedido["notas"], json.loads(pedido["items"]), negocio, pedido["para"])
+    descuento = _linea_descuento(pedido["descuento"], pedido["cupon"], pedido["premio_sellos"])
+    if descuento:
+        lineas.append(descuento)
     lineas.append(f"  total: {plata(pedido['total'])}  ({config.NOMBRE_PAGO[pedido['metodo_pago']]})")
     lineas.append(f"  Cuando salga el domiciliario escribe: salio {pedido['id']}")
     _avisar(negocio, "\n".join(lineas),
@@ -124,3 +139,27 @@ def persona_pedida(negocio, telefono, nombre, pedido_id):
 def ubicacion_recibida(negocio, pedido, ubicacion):
     _avisar(negocio, f"📍 [UBICACIÓN] pedido #{pedido['id']} de {pedido['nombre']}: {link_mapa(ubicacion)}",
             resumen=f"El cliente del pedido #{pedido['id']} mandó su ubicación")
+
+
+def calificacion_baja(negocio, pedido_id, estrellas):
+    """Solo las calificaciones de 1 a 3 llegan como aviso: el dueño se entera en privado y a tiempo."""
+    _avisar(negocio, f"😟 [CALIFICACIÓN BAJA] El cliente del pedido #{pedido_id} calificó con {estrellas} de 5 "
+                     "estrellas. Si deja un comentario, te lo paso. Escribe *pedidos* o llámalo para arreglarlo.",
+            resumen=f"Calificación baja ({estrellas}/5) en el pedido #{pedido_id}")
+
+
+def comentario_cliente(negocio, pedido_id, comentario):
+    _avisar(negocio, f"💬 [COMENTARIO] Pedido #{pedido_id}: \"{comentario}\"",
+            resumen=f"Comentario de un cliente sobre el pedido #{pedido_id}")
+
+
+def recordar_programado(negocio, pedido):
+    """Un pedido programado empieza pronto: hay que prepararlo."""
+    items = ", ".join(texto_item(it) for it in json.loads(pedido["items"]))
+    _avisar(negocio, f"⏰ [PROGRAMADO PRONTO] Pedido #{pedido['id']} de {pedido['nombre']} es para las "
+                     f"{hora_local(negocio, pedido['para'])}: {items}. Empieza a prepararlo.",
+            resumen=f"El pedido programado #{pedido['id']} es para dentro de poco")
+
+
+def reporte_semanal(negocio, texto):
+    _avisar(negocio, texto, resumen="Tu reporte semanal de ventas está listo: escribe reporte para verlo")

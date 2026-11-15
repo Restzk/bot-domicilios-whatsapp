@@ -38,6 +38,11 @@ _candado = threading.Lock()
 _originales = {}
 
 
+ADICIONES_HAMBURGUESA = [{"nombre": "Tocineta", "precio": 3000}, {"nombre": "Queso extra", "precio": 2500}, {"nombre": "Sin cebolla", "precio": 0}]
+ADICIONES_PIZZA = [{"nombre": "Borde de queso", "precio": 4000}, {"nombre": "Doble pepperoni", "precio": 3500}]
+CUPON_DEMO = "BIENVENIDA"      # 10 % de descuento, para mostrar los cupones en la demo
+
+
 def negocio_demo():
     """El restaurante de la demostración: abierto 24 horas, todos los días, para que nunca salga "cerrado"."""
     return {
@@ -52,16 +57,21 @@ def negocio_demo():
         "politica_datos": None,
         "prefijo_env": "DEMO",
         "menu": {
-            1: {"nombre": "Hamburguesa clásica", "precio": 22000, "categoria": "Hamburguesas"},
-            2: {"nombre": "Hamburguesa doble queso", "precio": 28000, "categoria": "Hamburguesas"},
-            3: {"nombre": "Hamburguesa con tocineta", "precio": 27000, "categoria": "Hamburguesas"},
-            4: {"nombre": "Hamburguesa de pollo", "precio": 24000, "categoria": "Hamburguesas"},
-            5: {"nombre": "Hamburguesa vegetariana", "precio": 23000, "categoria": "Hamburguesas"},
-            6: {"nombre": "Pizza hawaiana personal", "precio": 24000, "categoria": "Pizzas"},
-            7: {"nombre": "Pizza pepperoni personal", "precio": 26000, "categoria": "Pizzas"},
-            8: {"nombre": "Pizza mexicana personal", "precio": 27000, "categoria": "Pizzas"},
-            9: {"nombre": "Pizza vegetariana personal", "precio": 25000, "categoria": "Pizzas"},
-            10: {"nombre": "Pizza familiar de la casa", "precio": 52000, "categoria": "Pizzas"},
+            1: {"nombre": "Hamburguesa clásica", "precio": 22000, "categoria": "Hamburguesas",
+                "adiciones": ADICIONES_HAMBURGUESA},
+            2: {"nombre": "Hamburguesa doble queso", "precio": 28000, "categoria": "Hamburguesas",
+                "adiciones": ADICIONES_HAMBURGUESA},
+            3: {"nombre": "Hamburguesa con tocineta", "precio": 27000, "categoria": "Hamburguesas",
+                "adiciones": ADICIONES_HAMBURGUESA},
+            4: {"nombre": "Hamburguesa de pollo", "precio": 24000, "categoria": "Hamburguesas",
+                "adiciones": ADICIONES_HAMBURGUESA},
+            5: {"nombre": "Hamburguesa vegetariana", "precio": 23000, "categoria": "Hamburguesas",
+                "adiciones": ADICIONES_HAMBURGUESA},
+            6: {"nombre": "Pizza hawaiana personal", "precio": 24000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            7: {"nombre": "Pizza pepperoni personal", "precio": 26000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            8: {"nombre": "Pizza mexicana personal", "precio": 27000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            9: {"nombre": "Pizza vegetariana personal", "precio": 25000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            10: {"nombre": "Pizza familiar de la casa", "precio": 52000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
             11: {"nombre": "Papas a la francesa", "precio": 8000, "categoria": "Acompañamientos"},
             12: {"nombre": "Aros de cebolla", "precio": 9000, "categoria": "Acompañamientos"},
             13: {"nombre": "Alitas BBQ x 6", "precio": 18000, "categoria": "Acompañamientos"},
@@ -79,6 +89,10 @@ def negocio_demo():
             2: {"nombre": "Teusaquillo", "costo": 5000, "minimo": 20000},
             3: {"nombre": "Usaquén", "costo": 7000, "minimo": 30000},
         },
+        "sugerencia": 15,          # antes de cerrar el pedido ofrece una gaseosa
+        "sellos_meta": 3,          # en la demo bastan 3 pedidos entregados para el domicilio gratis
+        "enlace_resenas": "https://g.page/r/ejemplo-de-tu-restaurante/review",
+        "reporte_semanal": True,
         "pagos": {
             "efectivo": True,
             "transferencia": "Nequi 300 000 0000 a nombre de La Esquina (cuenta de ejemplo)",
@@ -145,14 +159,20 @@ def reiniciar():
     """Deja la demo como nueva: sin pedidos, sin conversaciones y con el menú original."""
     db.reiniciar_negocio(NEGOCIO, (TEL_CLIENTE, TEL_DUENO))
     negocios.guardar(NEGOCIO, negocio_demo())
+    _crear_cupon_demo()
     with _candado:
         _buzon.clear()
+
+
+def _crear_cupon_demo():
+    db.crear_cupon(NEGOCIO, CUPON_DEMO, "porcentaje", 10, 100, None)  # si ya existe, no hace nada
 
 
 def registrar(app):
     conectar_buzon()
     if NEGOCIO not in config.NEGOCIOS:
         negocios.guardar(NEGOCIO, negocio_demo())
+    _crear_cupon_demo()
     app.register_blueprint(bp)
 
 

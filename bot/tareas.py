@@ -2,6 +2,8 @@
 TAREAS: trabajo que el bot hace solo, sin que nadie escriba, mientras el servidor está prendido.
   - Cada CADA_CUANTO minutos: marca como vencidos los links de pago que ya expiraron.
   - Una vez al día, desde la HORA_RESPALDO (hora de Colombia): copia de seguridad de la base.
+  - Cada vuelta: recordarle al dueño los pedidos programados que empiezan pronto.
+  - Los lunes desde las HORA_REPORTE: el reporte semanal de ventas a cada dueño.
 
 Va por dentro del bot porque en Render o Railway una tarea programada aparte (Cron Job) no puede leer
 el disco del bot. Si el servidor tiene varios procesos, la base decide quién hace el respaldo del día
@@ -15,10 +17,12 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import db, pagos, respaldos
+from . import config, db, dueno, notificaciones, pagos, respaldos
 
 log = logging.getLogger("domicilios")
 CADA_CUANTO = 10 * 60          # segundos entre vueltas
+RECORDAR_ANTES = 40            # minutos antes de un pedido programado se le recuerda al dueño
+HORA_REPORTE = 8               # el reporte semanal sale los lunes desde las 8 a. m.
 DIAS_SIN_RESPALDO = 2          # más que esto sin copia de seguridad = /salud responde error
 _hilo = None
 
@@ -27,10 +31,35 @@ def _ahora():
     return datetime.now(ZoneInfo(os.environ.get("ZONA_HORARIA", "America/Bogota")))
 
 
+def recordar_programados():
+    """Avisa al dueño de los pedidos programados que empiezan dentro de RECORDAR_ANTES minutos.
+    marcar_recordado solo deja pasar a un proceso: el aviso nunca sale dos veces."""
+    for pedido in db.programados_por_recordar(RECORDAR_ANTES):
+        negocio = config.NEGOCIOS.get(pedido["negocio_id"])
+        if negocio and db.marcar_recordado(pedido["id"]):
+            notificaciones.recordar_programado(negocio, pedido)
+
+
+def reportes_semanales(ahora):
+    """Cada lunes desde las HORA_REPORTE, a cada dueño le llega su reporte de la semana (una vez por negocio)."""
+    if ahora.weekday() != 0 or ahora.hour < HORA_REPORTE:
+        return
+    for negocio_id, negocio in list(config.NEGOCIOS.items()):
+        if not negocio.get("dueno_telefono") or negocio.get("reporte_semanal") is False:
+            continue
+        if db.reclamar_tarea(f"reporte:{negocio_id}", ahora.date().isoformat()):
+            notificaciones.reporte_semanal(negocio, dueno.reporte_semanal(negocio_id, negocio))
+
+
 def una_vuelta(ahora=None):
     """Lo que se hace en cada vuelta. Devuelve la ruta del respaldo si le tocó hacerlo hoy, o None."""
     ahora = ahora or _ahora()
     pagos.expirar_pedidos_vencidos()
+    for tarea in (recordar_programados, lambda: reportes_semanales(ahora)):
+        try:  # si una falla, las demás (y el respaldo) siguen
+            tarea()
+        except Exception:
+            log.exception("Error en una tarea automática")
     if ahora.hour < int(os.environ.get("RESPALDO_HORA", "4")):
         return None
     hoy, anterior = ahora.date().isoformat(), db.ultima_vez("respaldo") or ""

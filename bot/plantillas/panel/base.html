@@ -18,6 +18,7 @@
   .aviso { background:var(--tarjeta); border-left:4px solid var(--acento); padding:10px 14px; border-radius:8px; margin-bottom:12px; white-space:pre-line; }
   h1 { font-size:20px; margin:0 0 12px; } h2 { font-size:16px; margin:0 0 10px; }
   table { width:100%; border-collapse:collapse; } td, th { padding:8px 6px; border-bottom:1px solid var(--borde); text-align:left; vertical-align:top; }
+  select { padding:8px; border:1px solid var(--borde); border-radius:8px; background:var(--fondo); color:var(--texto); font:inherit; max-width:100%; }
   input[type=text], input[type=password], input[type=number], input[type=time] { width:100%; padding:8px; border:1px solid var(--borde); border-radius:8px; background:var(--fondo); color:var(--texto); font:inherit; }
   button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--borde); background:var(--fondo); color:var(--texto); cursor:pointer; }
   button.principal { background:var(--acento); border-color:var(--acento); color:#fff; }
@@ -47,6 +48,7 @@
   <strong>{{ negocio.emoji }} {{ negocio.nombre }}</strong>
   <a href="{{ url_for('panel.inicio') }}" class="{{ 'activo' if request.endpoint == 'panel.inicio' }}">Pedidos</a>
   <a href="{{ url_for('panel.menu') }}" class="{{ 'activo' if request.endpoint == 'panel.menu' }}">Menú</a>
+  <a href="{{ url_for('panel.clientes') }}" class="{{ 'activo' if request.endpoint == 'panel.clientes' }}">Clientes</a>
   <a href="{{ url_for('panel.datos_negocio') }}" class="{{ 'activo' if request.endpoint == 'panel.datos_negocio' }}">Negocio</a>
   <form class="en-linea" method="post" action="{{ url_for('panel.salir') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Salir</button></form>
 </header>

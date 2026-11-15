@@ -1,23 +1,37 @@
 """
 FLUJO: la conversación. Es una máquina de estados:
-MENU -> CANTIDAD -> (de vuelta a MENU) -> NOMBRE -> ZONA -> DIRECCION -> PAGO
+MENU -> CANTIDAD -> [ADICIONES] -> (de vuelta a MENU) -> [SUGERENCIA] -> NOMBRE -> ZONA -> DIRECCION -> PAGO
     -> [EFECTIVO] -> CONFIRMAR -> FIN
-En CONFIRMAR el cliente puede escribir una nota para la cocina ("sin cebolla") antes de decir SI.
+Atajos y extras:
+  - "repetir" (al saludar): arma el último pedido con los precios de HOY y pregunta si va a la misma dirección
+    (MISMA_DIRECCION).
+  - En CONFIRMAR el cliente puede escribir una nota para la cocina ("sin cebolla"), un cupón ("cupon AMIGO10")
+    o programar el pedido ("programar 7:30 pm") antes de decir SI.
+  - "estado" en cualquier momento: cómo va su último pedido.
+  - Después de que el dueño marca "entregado", el cliente califica de 1 a 5 (y, si fue mala, deja un
+    comentario: COMENTARIO).
 En cualquier momento puede mandar su ubicación de WhatsApp (ver recibir_ubicacion).
 El estado de cada cliente se guarda en la base de datos, no en memoria.
 """
+import json
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from . import config, db, horario, notificaciones, pagos, textos
-from .calculos import leer_valor, plata, subtotal, total
+from .calculos import extras_elegidos, items_del_carrito, leer_valor, plata, subtotal, total
 
 MAX_TEXTO = 500       # nadie necesita más para pedir; corta mensajes gigantes
 MAX_NOMBRE = 60
 MAX_DIRECCION = 200
 MAX_NOTAS = 200
+MAX_COMENTARIO = 300
 MAX_POR_PRODUCTO = 20
 MAX_CAMBIO = 200_000  # "pago con" más de esto por encima del total es casi seguro un error al escribir
+INTENTOS_MAX_CUPON = 5        # cupones mal escritos por cliente cada 15 minutos (contra adivinar códigos)
+VENTANA_CUPON = 15 * 60
+MIN_ANTICIPACION = 30         # minutos: un pedido programado tiene que ser al menos para dentro de media hora
+MAX_DIAS_PROGRAMADO = 2       # y como mucho para pasado mañana
 RESPUESTA_SI = re.compile(r"s|s[ií]+p?|ok|okey|dale|listo|confirmo|claro")
 RESPUESTA_NO = re.compile(r"no+|n|cancelar")
 # Lo que devuelve WhatsApp cuando el cliente toca una opción de una lista (ver textos.menu_cliente)
@@ -28,7 +42,13 @@ VOLVER = ("volver", "atras", "atrás", "categorias", "categorías")
 PERSONA_EN_FRASE = re.compile(r"\b(asesora?|ayuda|reclamo|queja|humano|agente|hablar con)\b")
 PERSONA_EXACTA = re.compile(r"(un |una )?(asesora?|ayuda|reclamo|queja|humano|agente|persona)"
                             r"|hablar con (alguien|una persona|un asesor|una asesora)")
-TEXTO_LIBRE = ("NOMBRE", "DIRECCION", "CONFIRMAR")
+TEXTO_LIBRE = ("NOMBRE", "DIRECCION", "CONFIRMAR", "COMENTARIO")
+ESTADO = ("estado", "mi pedido", "seguimiento", "como va mi pedido", "cómo va mi pedido")
+LISTA_NUMEROS = re.compile(r"[0-9]{1,2}(?:\s*(?:,|y|\s)\s*[0-9]{1,2})*")
+ESTRELLAS = re.compile(r"([1-5])(?: ?(?:estrellas?|⭐+))?|(⭐{1,5})")
+CUPON = re.compile(r"cup[oó]n:? *([a-z0-9-]{3,20})")
+PROGRAMAR = re.compile(r"programar(?: (?:para )?(?:(hoy|mañana|manana) )?(?:a las )?([0-9]{1,2})(?:[:.]([0-9]{2}))?"
+                       r" *(am|pm|a\.? ?m\.?|p\.? ?m\.?)?)?")
 # El nombre, la dirección y las notas le llegan al dueño desde el número del bot: un enlace ahí parecería enviado
 # por el bot (phishing). Nadie necesita un enlace para pedir comida, así que no se aceptan.
 # La terminación cuenta si después NO sigue otra letra o número: así también caen nequi.com.ar (le sigue un punto),
@@ -73,6 +93,10 @@ def _menu(negocio_id, negocio, s=None, pagina=1):
     return textos.menu_cliente(negocio, db.agotados(negocio_id), s.get("categoria"), bool(s.get("carrito")), pagina)
 
 
+def _resumen(negocio_id, negocio, s):
+    return textos.texto_resumen(negocio, s, db.hay_cupones_activos(negocio_id))
+
+
 def _elegir_producto(negocio_id, negocio, n, s):
     if n not in negocio["menu"]:
         return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio, s), s
@@ -84,21 +108,67 @@ def _elegir_producto(negocio_id, negocio, n, s):
     return f"¿Cuántas unidades de *{negocio['menu'][n]['nombre']}* quieres?", s
 
 
+def _agregado(negocio_id, negocio, s):
+    """Respuesta después de sumar un producto al carrito: se vuelve a elegir."""
+    s["estado"] = "MENU"
+    if textos.usa_categorias(negocio):  # vuelve a las categorías para que siga eligiendo
+        s.pop("categoria", None)
+        return "✅ Agregado. ¿Algo más? Elige otra categoría, o *0* para terminar.\n\n" + _menu(negocio_id, negocio, s), s
+    return _menu(negocio_id, negocio, s).con_texto(
+        "✅ Agregado. ¿Algo más? Escribe otro número, o *0* para terminar el pedido.",
+        "✅ Agregado. ¿Algo más? Toca *Ver menú* para agregar otro producto o terminar tu pedido."), s
+
+
+def _sugerencia(negocio_id, negocio, s):
+    """El producto que el dueño quiere ofrecer antes de cerrar el pedido (ej: una bebida), o None si no aplica:
+    no está configurado, ya no existe, está agotado, ya lo lleva o ya se le ofreció en esta conversación."""
+    num = negocio.get("sugerencia")
+    if (not num or num not in negocio["menu"] or num in s["carrito"] or s.get("sugerencia_ofrecida")
+            or num in db.agotados(negocio_id)):
+        return None
+    return num
+
+
 def _terminar_de_elegir(negocio_id, negocio, s):
     if not s["carrito"]:
         return "Tu pedido está vacío. Elige al menos un producto.\n\n" + _menu(negocio_id, negocio, s), s
     s.pop("categoria", None)
-    if "nombre" in s:  # volvió desde ZONA a agregar productos: ya tenemos su nombre
+    sugerida = _sugerencia(negocio_id, negocio, s)
+    if sugerida:
+        s["sugerencia_ofrecida"] = True
+        s["estado"] = "SUGERENCIA"
+        item = negocio["menu"][sugerida]
+        return (f"💡 ¿Le agregas *{item['nombre']}* por {plata(item['precio'])}?\n\n"
+                "1. Sí, agrégala\n2. No, gracias"), s
+    return _pedir_datos(negocio, s)
+
+
+def _pedir_datos(negocio, s):
+    """Después de elegir los productos: el nombre (o la zona, si ya lo dio)."""
+    if "nombre" in s:  # volvió desde ZONA a agregar productos, o repitió un pedido: ya tenemos su nombre
         s["estado"] = "ZONA"
         return textos.texto_zonas(negocio), s
     s["estado"] = "NOMBRE"
     return "Perfecto. ¿A nombre de quién es el pedido?", s
 
 
+def _ir_a_pago(negocio_id, negocio, telefono, s):
+    """Pasa a elegir el pago. Aquí se revisa si el cliente completó sus sellos (domicilio gratis): así el total
+    que ve al elegir efectivo ya trae el descuento. Los sellos se gastan de verdad al confirmar (db.crear_pedido)."""
+    meta = negocio.get("sellos_meta") or 0
+    if meta and db.sellos(negocio_id, telefono) >= meta:
+        s["premio_sellos"] = meta
+    else:
+        s.pop("premio_sellos", None)
+    s["estado"] = "PAGO"
+    premio = "🎁 ¡Completaste tus sellos! Este domicilio te sale *GRATIS*.\n\n" if s.get("premio_sellos") else ""
+    return premio + textos.texto_pagos(negocio), s
+
+
 def _opcion_de_lista(negocio_id, negocio, elegida, estado, s):
     """El cliente tocó una opción de una lista. Puede ser una lista vieja del chat: por eso solo sirve mientras
     está eligiendo productos (si no, "Pizza" podría quedar guardado como su nombre o su dirección)."""
-    if estado not in ("MENU", "CANTIDAD"):
+    if estado not in ("MENU", "CANTIDAD", "ADICIONES"):
         return "Esa lista ya pasó 🙂 Responde a la última pregunta, o escribe *hola* para empezar de nuevo.", s
     s["estado"] = "MENU"
     accion, a, b = elegida.groups()
@@ -117,14 +187,18 @@ def _opcion_de_lista(negocio_id, negocio, elegida, estado, s):
 
 
 def _crear_pedido(negocio_id, negocio, telefono, s):
-    """Guarda el pedido en la base de datos. Devuelve (pedido_id, referencia, nuevo)."""
-    items = [{"nombre": negocio["menu"][n]["nombre"], "cantidad": c} for n, c in s["carrito"].items()]
+    """Guarda el pedido en la base de datos. Devuelve (pedido_id, referencia, nuevo).
+    Puede lanzar db.BeneficioNoDisponible si el cupón o los sellos ya no se pueden usar."""
     referencia = f"{negocio_id}-{uuid.uuid4().hex[:10]}" if s["pago"] == "link" else None
     estado = "CONTRA_ENTREGA" if s["pago"] == "efectivo" else "PENDIENTE"
+    sin_descuento = subtotal(negocio, s) + negocio["zonas"][s["zona"]]["costo"]
     return db.crear_pedido(negocio_id, telefono, s["nombre"], s["direccion"],
-                           negocio["zonas"][s["zona"]]["nombre"], items,
+                           negocio["zonas"][s["zona"]]["nombre"], items_del_carrito(negocio, s),
                            total(negocio, s), s["pago"], estado, referencia,
-                           s.get("notas"), s.get("ubicacion"), s.get("sesion"))
+                           s.get("notas"), s.get("ubicacion"), s.get("sesion"),
+                           descuento=sin_descuento - total(negocio, s),
+                           cupon=(s.get("cupon") or {}).get("codigo"),
+                           premio_sellos=s.get("premio_sellos") or 0, para=s.get("para"))
 
 
 def _quitar_agotados(negocio_id, negocio, s):
@@ -133,6 +207,7 @@ def _quitar_agotados(negocio_id, negocio, s):
     quitados = [num for num in s["carrito"] if num in agotados]
     for num in quitados:
         del s["carrito"][num]
+        (s.get("extras") or {}).pop(str(num), None)
     return [negocio["menu"][num]["nombre"] for num in quitados]
 
 
@@ -142,44 +217,55 @@ def _estado_del_pedido(negocio_id, s):
     pedido = db.obtener_pedido(negocio_id, s["pedido_id"]) if s.get("pedido_id") else None
     if pedido is None:
         return "Escribe *hola* para hacer un nuevo pedido.", None
+    respuesta, sigue = texto_estado(pedido)
+    return respuesta, (s if sigue else None)
+
+
+def texto_estado(pedido):
+    """(texto, sigue_la_conversación) con el estado de un pedido y su línea de tiempo."""
+    linea = f"\n\n📦 *Pedido #{pedido['id']}*\n{textos.linea_de_tiempo(pedido)}"
     if pedido["entrega"] == "CANCELADO":
         return (f"Tu pedido #{pedido['id']} fue cancelado por el restaurante. "
-                "Escribe *hola* para hacer otro pedido."), None
+                "Escribe *hola* para hacer otro pedido."), False
+    if pedido["entrega"] == "ENTREGADO":
+        return "✅ Tu pedido ya fue entregado. ¡Gracias por pedirnos! Escribe *hola* para hacer otro." + linea, False
     if pedido["entrega"] == "EN_CAMINO":
-        return "🛵 Tu pedido va en camino. Escribe *hola* para hacer un pedido nuevo.", s
+        return "🛵 Tu pedido va en camino. Escribe *hola* para hacer un pedido nuevo." + linea, True
     estado = pedido["estado_pago"]
     if estado in db.VENDIDO:
         confirmado = "✅ Tu pago ya está confirmado y tu" if estado == "APROBADO" else "👨‍🍳 Tu"
-        return f"{confirmado} pedido está en preparación. Te avisamos cuando salga.", s
+        return f"{confirmado} pedido está en preparación. Te avisamos cuando salga." + linea, True
     if estado == "REVISAR":
-        return "Estamos revisando tu pago. El negocio se comunicará contigo en breve.", s
+        return "Estamos revisando tu pago. El negocio se comunicará contigo en breve.", True
     if estado == "PENDIENTE" and pedido["metodo_pago"] == "transferencia":
         return ("Tu pedido está en espera de pago. Cuando pagues, envía la captura del "
-                "comprobante por este chat (como imagen). Escribe *hola* para un pedido nuevo."), s
+                "comprobante por este chat (como imagen). Escribe *hola* para un pedido nuevo."), True
     if estado == "PENDIENTE":
         return ("Seguimos esperando la confirmación de tu pago. Apenas llegue te avisamos por aquí. "
-                "Si ya pagaste, puede tardar un par de minutos."), s
-    return "Tu pago no se completó. Escribe *hola* para hacer el pedido de nuevo.", None  # EXPIRADO o RECHAZADO
+                "Si ya pagaste, puede tardar un par de minutos."), True
+    return "Tu pago no se completó. Escribe *hola* para hacer el pedido de nuevo.", False  # EXPIRADO o RECHAZADO
 
 
 def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
     """El dueño puede borrar productos o zonas desde el panel mientras alguien está pidiendo.
     Se quita del carrito lo que ya no existe y, si hace falta, se devuelve al cliente al paso que corresponde.
     Devuelve el mensaje para el cliente, o None si no cambió nada que le afecte."""
-    if s["estado"] in ("FIN", "BORRAR_DATOS"):
+    if s["estado"] in ("FIN", "BORRAR_DATOS", "COMENTARIO"):
         return None
     s["carrito"] = {num: cant for num, cant in s["carrito"].items() if num in negocio["menu"]}
+    if s.get("extras"):
+        s["extras"] = {k: v for k, v in s["extras"].items() if k.isdigit() and int(k) in s["carrito"]}
     if s.get("categoria") not in textos.categorias(negocio) or not textos.usa_categorias(negocio):
         s.pop("categoria", None)
     if not s["carrito"] and s["estado"] not in ("MENU", "CANTIDAD"):
         s["estado"] = "MENU"
         return "El menú cambió y tu pedido quedó vacío 😅 Elige de nuevo.\n\n" + _menu(negocio_id, negocio, s)
-    if s["estado"] == "CANTIDAD" and s["producto"] not in negocio["menu"]:
+    if s["estado"] in ("CANTIDAD", "ADICIONES") and s["producto"] not in negocio["menu"]:
         s["estado"] = "MENU"
         return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio, s)
     if "zona" in s and s["zona"] not in negocio["zonas"]:
         del s["zona"]
-        if s["estado"] in ("DIRECCION", "PAGO", "EFECTIVO", "CONFIRMAR"):
+        if s["estado"] in ("DIRECCION", "PAGO", "EFECTIVO", "CONFIRMAR", "MISMA_DIRECCION"):
             s["estado"] = "ZONA"
             return "Las zonas de entrega cambiaron. Elige de nuevo la tuya.\n\n" + textos.texto_zonas(negocio)
     return None
@@ -210,10 +296,134 @@ def _pedir_persona(negocio_id, negocio, telefono, ahora, s):
     return textos.texto_persona(negocio, horario.esta_abierto(negocio, ahora), pidiendo), s
 
 
+# ---------------------------------------------------------------- "repetir" (lo de siempre)
+def _armar_repeticion(negocio_id, negocio, telefono):
+    """El último pedido vendido del cliente, armado con el menú de HOY: {carrito, extras, nombre, zona, direccion}.
+    Los precios nunca se copian del pedido viejo (se calculan con el menú actual), y lo que ya no existe o está
+    agotado se deja por fuera. None si no hay nada que repetir."""
+    pedido = db.ultimo_pedido_vendido(negocio_id, telefono)
+    if pedido is None or pedido["telefono"].startswith("borrado-"):
+        return None
+    agotados = db.agotados(negocio_id)
+    por_nombre = {item["nombre"]: num for num, item in negocio["menu"].items()}
+    carrito, extras = {}, {}
+    for it in json.loads(pedido["items"]):
+        num = it.get("num")
+        if num not in negocio["menu"] or negocio["menu"][num]["nombre"] != it["nombre"]:
+            num = por_nombre.get(it["nombre"])  # pedidos viejos (sin número) o productos que cambiaron de número
+        if num is None or num in agotados:
+            continue
+        carrito[num] = min(carrito.get(num, 0) + int(it["cantidad"]), MAX_POR_PRODUCTO)
+        adiciones = [a["nombre"] for a in negocio["menu"][num].get("adiciones") or []]
+        indices = [adiciones.index(e["nombre"]) for e in it.get("extras") or [] if e["nombre"] in adiciones]
+        if indices:
+            extras[str(num)] = indices
+    if not carrito:
+        return None
+    zona = next((n for n, z in negocio["zonas"].items() if z["nombre"] == pedido["zona"]), None)
+    return {"carrito": carrito, "extras": extras, "nombre": pedido["nombre"], "zona": zona,
+            "direccion": pedido["direccion"]}
+
+
+def _texto_carrito(negocio, s):
+    return "\n".join(f"• {cant} x {textos.nombre_con_extras(negocio['menu'][num]['nombre'], extras_elegidos(negocio, s, num))}"
+                     for num, cant in s["carrito"].items())
+
+
+def _repetir(negocio_id, negocio, telefono, s):
+    plan = _armar_repeticion(negocio_id, negocio, telefono)
+    if plan is None:
+        return "No encontré un pedido anterior tuyo para repetir 🙂 Elige del menú.\n\n" + _menu(negocio_id, negocio, s), s
+    s.update(carrito=plan["carrito"], extras=plan["extras"], nombre=plan["nombre"])
+    s.pop("categoria", None)
+    texto = f"🔁 ¡Listo! Tu pedido de siempre:\n{_texto_carrito(negocio, s)}\n\n"
+    zona = negocio["zonas"].get(plan["zona"]) if plan["zona"] else None
+    if zona and plan["direccion"] and subtotal(negocio, s) >= zona["minimo"]:
+        s["zona"], s["direccion"] = plan["zona"], plan["direccion"]
+        s["estado"] = "MISMA_DIRECCION"
+        return (texto + f"¿Lo enviamos a la misma dirección?\n📍 {zona['nombre']}, {plan['direccion']}\n\n"
+                "1. Sí, a esa dirección\n2. Otra dirección"), s
+    s["estado"] = "ZONA"
+    return texto + textos.texto_zonas(negocio), s
+
+
+# ---------------------------------------------------------------- calificación
+def _calificar(negocio_id, negocio, telefono, estrellas):
+    """El cliente respondió con estrellas después de recibir su pedido. Devuelve (respuesta, sesión) o None si
+    no tenía una calificación pendiente (y entonces el número se trata como un mensaje normal)."""
+    pendiente = db.calificacion_pendiente(negocio_id, telefono)
+    if pendiente is None or not db.calificar(negocio_id, pendiente["pedido_id"], telefono, estrellas):
+        return None
+    if estrellas >= 4:
+        resenas = negocio.get("enlace_resenas")
+        extra = (f"\n\n⭐ ¿Nos ayudas con una reseña en Google? Toma 1 minuto:\n{resenas}" if resenas else "")
+        return f"🙌 ¡Gracias por tus {estrellas} estrellas! Nos alegra que te haya gustado.{extra}", None
+    notificaciones.calificacion_baja(negocio, pendiente["pedido_id"], estrellas)
+    sesion = {**nueva_sesion(), "estado": "COMENTARIO", "calificado": pendiente["pedido_id"]}
+    return ("😔 Lamentamos que no haya sido una buena experiencia. ¿Qué podemos mejorar? "
+            "Escríbenos tu comentario (lo lee directamente el restaurante), o *no* para omitirlo."), sesion
+
+
+# ---------------------------------------------------------------- pedidos programados
+def _leer_programacion(negocio, m, ahora):
+    """Convierte "programar 7:30 pm" en (fecha_utc_iso, None) o (None, mensaje de error)."""
+    dia, hora, minuto, ampm = m.groups()
+    if hora is None:
+        return None, ("⏰ Escribe *programar* y la hora en que lo quieres, por ejemplo: "
+                      "_programar 7:30 pm_ o _programar mañana 12:30_.")
+    hora, minuto = int(hora), int(minuto or 0)
+    if ampm:
+        if not 1 <= hora <= 12:
+            return None, "No entendí la hora 😅 Escríbela así: _programar 7:30 pm_."
+        hora = hora % 12 + (12 if ampm.startswith("p") else 0)
+    if hora > 23 or minuto > 59:
+        return None, "No entendí la hora 😅 Escríbela así: _programar 19:30_ o _programar 7:30 pm_."
+    momento = ahora.replace(hour=hora, minute=minuto, second=0, microsecond=0)
+    if dia in ("mañana", "manana"):
+        momento += timedelta(days=1)
+    elif dia is None and momento < ahora:
+        momento += timedelta(days=1)  # "programar 11 am" a las 9 pm = mañana a las 11
+    if momento < ahora + timedelta(minutes=MIN_ANTICIPACION):
+        return None, (f"Para programar, la hora debe ser al menos {MIN_ANTICIPACION} minutos después de ahora. "
+                      "Si lo quieres ya, responde *SI*.")
+    if momento > ahora + timedelta(days=MAX_DIAS_PROGRAMADO):
+        return None, f"Solo podemos programar pedidos hasta {MAX_DIAS_PROGRAMADO} días antes."
+    if not horario.esta_abierto(negocio, momento):
+        return None, f"A esa hora estamos cerrados 😴\n\n*Horario de atención*\n{horario.texto_horario(negocio)}"
+    return momento.astimezone(timezone.utc).isoformat(timespec="seconds"), None
+
+
+def _programacion_vigente(negocio, s, ahora):
+    """Al confirmar, la hora programada tiene que seguir siendo válida (pudo pasar tiempo o cambiar el horario)."""
+    momento = datetime.fromisoformat(s["para"]).astimezone(ahora.tzinfo)
+    return momento >= ahora + timedelta(minutes=15) and horario.esta_abierto(negocio, momento)
+
+
+# ---------------------------------------------------------------- cupones
+def _aplicar_cupon(negocio_id, negocio, telefono, codigo, s):
+    intentos = f"cupon:{negocio_id}:{db.cliente_huella(negocio_id, telefono)}"
+    if db.intentos_fallidos(intentos, VENTANA_CUPON) >= INTENTOS_MAX_CUPON:
+        return "🔒 Demasiados cupones equivocados. Espera 15 minutos e inténtalo de nuevo.", s
+    cupon, motivo = db.revisar_cupon(negocio_id, codigo.upper(), telefono)
+    if cupon is None:
+        db.registrar_intento_fallido(intentos)
+        return {"no_existe": "Ese cupón no existe 😕 Revisa que esté bien escrito.",
+                "vencido": "Ese cupón ya venció 😕",
+                "agotado": "Ese cupón ya se agotó 😕",
+                "usado": "Ya usaste ese cupón antes 🙂 Cada cupón es una vez por cliente."}[motivo], s
+    antes = total(negocio, s)
+    s["cupon"] = {"codigo": cupon["codigo"], "tipo": cupon["tipo"], "valor": cupon["valor"]}
+    if s.get("paga_con") == antes:  # había dicho "exacto": sigue siendo exacto con el descuento
+        s["paga_con"] = total(negocio, s)
+    return "🎟️ ¡Cupón aplicado!\n\n" + _resumen(negocio_id, negocio, s), s
+
+
+# ---------------------------------------------------------------- la conversación
 def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     """Aplica un mensaje a la conversación. Devuelve (respuesta, sesión).
     Si la sesión devuelta es None, la conversación se borra."""
     t = texto.strip().lower().strip("!¡?¿.,;: ")  # "Hola!" y "si." cuentan igual que "hola" y "si"
+    t = " ".join(t.split())
     # El número que escribió el cliente, o None. Solo dígitos 0-9: isdigit() acepta "²" y int() revienta
     n = int(t) if re.fullmatch(r"[0-9]{1,4}", t) else None
 
@@ -236,18 +446,45 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     if _pide_persona(t, s):
         return _pedir_persona(negocio_id, negocio, telefono, ahora, s)
 
+    # Cómo va mi pedido: siempre el pedido de ESTE teléfono (nadie puede consultar el de otra persona)
+    if t in ESTADO and (s is None or s["estado"] != "COMENTARIO"):
+        pedido = db.pedido_reciente(negocio_id, telefono)
+        if pedido is None:
+            return "No tienes pedidos de las últimas 24 horas. Escribe *hola* para hacer uno.", s
+        return texto_estado(pedido)[0], s
+
+    # Calificación (1 a 5) después de recibir el pedido: solo si no está a mitad de otro pedido
+    estrellas = ESTRELLAS.fullmatch(t)
+    if estrellas and (s is None or s["estado"] == "FIN"):
+        valor = int(estrellas.group(1)) if estrellas.group(1) else len(estrellas.group(2))
+        calificado = _calificar(negocio_id, negocio, telefono, valor)
+        if calificado:
+            return calificado
+
     # Inicio (o reinicio) de conversación: aquí se revisa el horario
-    if s is None or t in config.SALUDOS:
-        if not horario.esta_abierto(negocio, ahora):
-            return horario.mensaje_cerrado(negocio), None
+    if s is None or t in config.SALUDOS or (s["estado"] == "FIN" and t.startswith("programar")):
+        programar = t.startswith("programar")
+        abierto = horario.esta_abierto(negocio, ahora)
+        if not abierto and not (programar and negocio["horario"]):
+            return (horario.mensaje_cerrado(negocio)
+                    + "\n\n⏰ O escribe *programar* y deja tu pedido listo para cuando abramos."), None
         if db.esta_pausado(negocio_id):  # el dueño escribió "pausa"
             return (f"Hola 👋 Gracias por escribir a {negocio['nombre']}. En este momento no estamos recibiendo "
                     f"pedidos por alta demanda 🙏 Intenta de nuevo en un rato."), None
+        nueva = nueva_sesion()
+        extra = ""
+        if not abierto:
+            nueva["solo_programado"] = True
+            extra = "⏰ Ahora estamos cerrados: elige tu pedido y al final te pido la hora para programarlo.\n\n"
+        repeticion = _armar_repeticion(negocio_id, negocio, telefono)
+        if repeticion:
+            extra += ("🔁 Escribe *repetir* para pedir lo mismo de la última vez:\n"
+                      + _texto_carrito(negocio, {**nueva, **repeticion}) + "\n\n")
         # El aviso de tratamiento de datos (Ley 1581) va al inicio de cada conversación
         return (f"¡Hola! 👋 Bienvenido a {negocio['nombre']}.\n\n{textos.texto_aviso_privacidad(negocio)}"
-                "👤 Escribe *asesor* para hablar con una persona.\n\n"
+                "👤 Escribe *asesor* para hablar con una persona.\n\n" + extra
                 + _menu(negocio_id, negocio),
-                nueva_sesion())
+                nueva)
 
     cambio = _ajustar_a_cambios_del_menu(negocio_id, negocio, s)
     if cambio:
@@ -259,6 +496,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         return _opcion_de_lista(negocio_id, negocio, elegida, estado, s)
 
     if estado == "MENU":
+        if t in ("repetir", "lo de siempre", "lo mismo"):
+            return _repetir(negocio_id, negocio, telefono, s)
         if n == 0:  # terminar de elegir productos
             return _terminar_de_elegir(negocio_id, negocio, s)
         if textos.usa_categorias(negocio):
@@ -287,14 +526,39 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return _menu(negocio_id, negocio, s).con_texto(texto, texto), s
         if n is not None and 1 <= n and ya_lleva + n <= MAX_POR_PRODUCTO:
             s["carrito"][num] = ya_lleva + n
-            s["estado"] = "MENU"
-            if textos.usa_categorias(negocio):  # vuelve a las categorías para que siga eligiendo
-                s.pop("categoria", None)
-                return "✅ Agregado. ¿Algo más? Elige otra categoría, o *0* para terminar.\n\n" + _menu(negocio_id, negocio, s), s
-            return _menu(negocio_id, negocio, s).con_texto(
-                "✅ Agregado. ¿Algo más? Escribe otro número, o *0* para terminar el pedido.",
-                "✅ Agregado. ¿Algo más? Toca *Ver menú* para agregar otro producto o terminar tu pedido."), s
+            if negocio["menu"][num].get("adiciones"):  # este producto tiene adiciones u opciones
+                s["estado"] = "ADICIONES"
+                return textos.texto_adiciones(negocio, num, s["carrito"][num]), s
+            return _agregado(negocio_id, negocio, s)
         return f"Dime una cantidad válida (máximo {MAX_POR_PRODUCTO - ya_lleva}).", s
+
+    if estado == "ADICIONES":
+        num = s["producto"]
+        adiciones = negocio["menu"][num].get("adiciones") or []
+        if n == 0 or t in ("no", "nada", "ninguna", "sin nada"):
+            s.setdefault("extras", {}).pop(str(num), None)
+            return _agregado(negocio_id, negocio, s)
+        if LISTA_NUMEROS.fullmatch(t):
+            elegidos = sorted({int(x) for x in re.findall(r"[0-9]+", t)})
+            # Solo números que existen en la lista: nada de 0, negativos ni "99" para inventar precios
+            if all(1 <= x <= len(adiciones) for x in elegidos):
+                s.setdefault("extras", {})[str(num)] = [x - 1 for x in elegidos]
+                return _agregado(negocio_id, negocio, s)
+        return (f"Esa opción no está 😅 Escribe números del 1 al {len(adiciones)} separados por coma, "
+                "o *0* si no quieres nada."), s
+
+    if estado == "SUGERENCIA":
+        num = negocio.get("sugerencia")
+        if n == 1 or RESPUESTA_SI.fullmatch(t):
+            if num in negocio["menu"] and num not in db.agotados(negocio_id):
+                s["carrito"][num] = s["carrito"].get(num, 0) + 1
+                s["sugerido"] = num
+                respuesta, s = _pedir_datos(negocio, s)
+                return "✅ ¡Agregada!\n\n" + str(respuesta), s
+            return _pedir_datos(negocio, s)
+        if n == 2 or RESPUESTA_NO.fullmatch(t) or t in ("no gracias", "no, gracias"):
+            return _pedir_datos(negocio, s)
+        return "Responde *1* para agregarla o *2* para seguir sin ella.", s
 
     if estado == "NOMBRE":
         nombre = " ".join(texto.split())  # sin saltos de línea ni espacios repetidos
@@ -324,6 +588,16 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return f"Entregamos en {zona['nombre']} 👍 ¿Cuál es tu dirección? (calle, número y alguna referencia)", s
         return "No entendí la zona.\n\n" + textos.texto_zonas(negocio), s
 
+    if estado == "MISMA_DIRECCION":
+        if n == 1 or RESPUESTA_SI.fullmatch(t):
+            return _ir_a_pago(negocio_id, negocio, telefono, s)
+        if n == 2 or RESPUESTA_NO.fullmatch(t) or t in ("otra", "otra direccion", "otra dirección"):
+            s.pop("zona", None)
+            s.pop("direccion", None)
+            s["estado"] = "ZONA"
+            return textos.texto_zonas(negocio), s
+        return "Responde *1* para enviarlo a la misma dirección o *2* para darnos otra.", s
+
     if estado == "DIRECCION":
         direccion = " ".join(texto.split())
         if len(direccion) < 6:
@@ -333,8 +607,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if ENLACE.search(direccion):
             return SIN_ENLACES, s
         s["direccion"] = direccion
-        s["estado"] = "PAGO"
-        return textos.texto_pagos(negocio), s
+        return _ir_a_pago(negocio_id, negocio, telefono, s)
 
     if estado == "PAGO":
         metodos = pagos.metodos_pago(negocio)
@@ -345,7 +618,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                 return (f"El total es {plata(total(negocio, s))}. ¿Con cuánto vas a pagar? "
                         f"Así te llevamos el cambio. Escribe el valor, o *exacto*."), s
             s["estado"] = "CONFIRMAR"
-            return textos.texto_resumen(negocio, s), s
+            return _resumen(negocio_id, negocio, s), s
         return "No entendí.\n\n" + textos.texto_pagos(negocio), s
 
     if estado == "EFECTIVO":
@@ -361,45 +634,107 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                         f"Escribe solo el billete o valor con el que vas a pagar (ej: 50000), o *exacto*."), s
             s["paga_con"] = valor
         s["estado"] = "CONFIRMAR"
-        return textos.texto_resumen(negocio, s), s
+        return _resumen(negocio_id, negocio, s), s
 
     if estado == "CONFIRMAR":
-        if RESPUESTA_SI.fullmatch(t):
-            if not horario.esta_abierto(negocio, ahora):  # pudo cerrar mientras pedía
-                return ("Uy, acabamos de cerrar y no alcanzamos a tomar tu pedido 😔\n\n"
-                        + horario.mensaje_cerrado(negocio)), None
-            quitados = _quitar_agotados(negocio_id, negocio, s)  # se agotó algo mientras pedía
-            if quitados:
-                aviso = f"😔 Se acaba de agotar: {', '.join(quitados)}. Lo quité de tu pedido.\n\n"
-                zona = negocio["zonas"][s["zona"]]
-                if not s["carrito"] or subtotal(negocio, s) < zona["minimo"]:
-                    s["estado"] = "MENU"
-                    return (aviso + f"Agrega otro producto (pedido mínimo para {zona['nombre']}: "
-                            f"{plata(zona['minimo'])}) y luego escribe *0*.\n\n" + _menu(negocio_id, negocio, s)), s
-                return aviso + textos.texto_resumen(negocio, s), s
-            s["pedido_id"], s["referencia"], nuevo = _crear_pedido(negocio_id, negocio, telefono, s)
-            s["estado"] = "FIN"
-            # Si nuevo es False, otro mensaje de este mismo cliente ya creó el pedido y avisó a la cocina.
-            # Con link de pago la cocina se entera cuando Wompi confirma el pago (ver pagos.py)
-            if nuevo and s["pago"] in ("efectivo", "transferencia"):
-                notificaciones.nuevo_pedido(negocio, telefono, s)
-            return textos.texto_confirmacion(negocio, s), s
-        if RESPUESTA_NO.fullmatch(t):
-            return "Pedido cancelado. Escribe *hola* para empezar de nuevo.", None
-        nota = " ".join(texto.split())
-        if len(nota) >= 3 and n is None:  # cualquier otro texto es una nota para la cocina
-            if len(nota) > MAX_NOTAS:
-                return f"La nota es muy larga (máximo {MAX_NOTAS} caracteres). Escríbela más corta.", s
-            if ENLACE.search(nota):
-                return SIN_ENLACES, s
-            s["notas"] = nota  # una nota nueva reemplaza la anterior (así se puede corregir)
-            return "📝 Anoté tu nota.\n\n" + textos.texto_resumen(negocio, s), s
-        return "Responde *SI* para confirmar o *NO* para cancelar.", s
+        return _confirmar(negocio_id, negocio, telefono, texto, t, n, ahora, s)
+
+    if estado == "COMENTARIO":
+        pedido_id = s.get("calificado")
+        if RESPUESTA_NO.fullmatch(t) or t in ("nada", "no gracias"):
+            return "Gracias por contarnos 🙏 Escribe *hola* cuando quieras pedir de nuevo.", None
+        comentario = " ".join(texto.split())
+        if len(comentario) < 3:
+            return "Escribe tu comentario, o *no* para omitirlo.", s
+        if len(comentario) > MAX_COMENTARIO:
+            return f"El comentario es muy largo (máximo {MAX_COMENTARIO} caracteres). Escríbelo más corto.", s
+        if ENLACE.search(comentario):
+            return SIN_ENLACES, s
+        if pedido_id and db.comentar_calificacion(negocio_id, pedido_id, telefono, comentario):
+            notificaciones.comentario_cliente(negocio, pedido_id, comentario)
+        return "🙏 Gracias. El restaurante ya leyó tu comentario y lo va a tener en cuenta.", None
 
     if estado == "FIN":  # el pedido ya fue creado
         return _estado_del_pedido(negocio_id, s)
 
     return "Escribe *hola* para hacer un nuevo pedido.", None  # estado desconocido: se reinicia
+
+
+def _confirmar(negocio_id, negocio, telefono, texto, t, n, ahora, s):
+    """El último paso: SI, NO, una nota, un cupón o programar la hora."""
+    m = CUPON.fullmatch(t)
+    if m:
+        return _aplicar_cupon(negocio_id, negocio, telefono, m.group(1), s)
+    if t in ("cupon", "cupón"):
+        return "Escribe *cupon* y el código, por ejemplo: _cupon AMIGO10_.", s
+    m = PROGRAMAR.fullmatch(t)
+    if m:
+        para, error = _leer_programacion(negocio, m, ahora)
+        if error:
+            return error, s
+        s["para"] = para
+        return "⏰ ¡Listo! Pedido programado.\n\n" + _resumen(negocio_id, negocio, s), s
+    if t in ("sin programar", "lo antes posible", "ya", "ahora") and s.get("para") and not s.get("solo_programado"):
+        s.pop("para")
+        return "Listo, lo preparamos lo antes posible.\n\n" + _resumen(negocio_id, negocio, s), s
+
+    if RESPUESTA_SI.fullmatch(t):
+        if s.get("para"):
+            if not _programacion_vigente(negocio, s, ahora):
+                s.pop("para")
+                return ("La hora que programaste ya no está disponible. Escribe *programar* y otra hora "
+                        "(ej: _programar 7:30 pm_)."), s
+        elif s.get("solo_programado") or not horario.esta_abierto(negocio, ahora):
+            if s.get("solo_programado"):
+                return ("⏰ Ahora estamos cerrados: escribe *programar* y la hora en que quieres tu pedido "
+                        "(ej: _programar 12:30 pm_)."), s
+            return ("Uy, acabamos de cerrar y no alcanzamos a tomar tu pedido 😔\n\n"  # pudo cerrar mientras pedía
+                    + horario.mensaje_cerrado(negocio)), None
+        quitados = _quitar_agotados(negocio_id, negocio, s)  # se agotó algo mientras pedía
+        if quitados:
+            aviso = f"😔 Se acaba de agotar: {', '.join(quitados)}. Lo quité de tu pedido.\n\n"
+            zona = negocio["zonas"][s["zona"]]
+            if not s["carrito"] or subtotal(negocio, s) < zona["minimo"]:
+                s["estado"] = "MENU"
+                return (aviso + f"Agrega otro producto (pedido mínimo para {zona['nombre']}: "
+                        f"{plata(zona['minimo'])}) y luego escribe *0*.\n\n" + _menu(negocio_id, negocio, s)), s
+            return aviso + _resumen(negocio_id, negocio, s), s
+        try:
+            s["pedido_id"], s["referencia"], nuevo = _crear_pedido(negocio_id, negocio, telefono, s)
+        except db.BeneficioNoDisponible as e:
+            return _beneficio_caido(negocio_id, negocio, e.que, s)
+        s["estado"] = "FIN"
+        # Si nuevo es False, otro mensaje de este mismo cliente ya creó el pedido y avisó a la cocina.
+        # Con link de pago la cocina se entera cuando Wompi confirma el pago (ver pagos.py)
+        if nuevo and s["pago"] in ("efectivo", "transferencia"):
+            notificaciones.nuevo_pedido(negocio, telefono, s)
+        return textos.texto_confirmacion(negocio, s), s
+    if RESPUESTA_NO.fullmatch(t):
+        return "Pedido cancelado. Escribe *hola* para empezar de nuevo.", None
+    nota = " ".join(texto.split())
+    if len(nota) >= 3 and n is None:  # cualquier otro texto es una nota para la cocina
+        if len(nota) > MAX_NOTAS:
+            return f"La nota es muy larga (máximo {MAX_NOTAS} caracteres). Escríbela más corta.", s
+        if ENLACE.search(nota):
+            return SIN_ENLACES, s
+        s["notas"] = nota  # una nota nueva reemplaza la anterior (así se puede corregir)
+        return "📝 Anoté tu nota.\n\n" + _resumen(negocio_id, negocio, s), s
+    return "Responde *SI* para confirmar o *NO* para cancelar.", s
+
+
+def _beneficio_caido(negocio_id, negocio, que, s):
+    """El cupón o los sellos se gastaron/vencieron justo antes de confirmar: se quitan y se muestra el nuevo total."""
+    if que == "cupon":
+        s.pop("cupon", None)
+        aviso = "😕 Ese cupón ya no está disponible (se agotó o venció), así que lo quité."
+    else:
+        s.pop("premio_sellos", None)
+        aviso = "😕 Tus sellos ya se usaron en otro pedido, así que el domicilio se cobra normal."
+    if s.get("pago") == "efectivo" and (s.get("paga_con") or 0) < total(negocio, s):
+        s.pop("paga_con", None)
+        s["estado"] = "EFECTIVO"
+        return f"{aviso}\n\nEl total ahora es {plata(total(negocio, s))}. ¿Con cuánto vas a pagar? (o *exacto*)", s
+    return f"{aviso}\n\n" + _resumen(negocio_id, negocio, s), s
 
 
 def recibir_comprobante(negocio_id, telefono, media_id):
@@ -448,12 +783,12 @@ def recibir_ubicacion(negocio_id, telefono, latitud, longitud, direccion=None):
         if s["estado"] == "DIRECCION":
             if len(direccion) >= 6:  # WhatsApp a veces manda también la dirección escrita del lugar
                 s["direccion"] = direccion
-                s["estado"] = "PAGO"
-                return f"📍 Ubicación recibida: {direccion}\n\n" + textos.texto_pagos(negocio), s
+                respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
+                return f"📍 Ubicación recibida: {direccion}\n\n" + respuesta, s
             return ("📍 ¡Ubicación recibida! Ahora escribe la dirección o una referencia "
                     "(barrio, casa, apto) para que el domiciliario te encuentre."), s
         if s["estado"] == "CONFIRMAR":
-            return "📍 Ubicación agregada.\n\n" + textos.texto_resumen(negocio, s), s
+            return "📍 Ubicación agregada.\n\n" + _resumen(negocio_id, negocio, s), s
         return "📍 ¡Gracias! La guardo para tu pedido. Sigamos donde íbamos 🙂", s
 
     return _con_sesion(negocio_id, telefono, procesar)

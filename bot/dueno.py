@@ -5,12 +5,14 @@ Es un panel por WhatsApp (el panel web de panel.py usa estas mismas funciones):
   pagado 12         ya vi la plata del pedido 12 en mi cuenta -> se avisa a cocina y al cliente
   rechazar 12       el pago del pedido 12 no llegó o es falso -> se avisa al cliente
   salio 12          el domiciliario salió con el pedido 12 -> se avisa al cliente
+  entregado 12      el cliente ya recibió el pedido 12 -> suma un sello y se le pide calificar
   cancelar 12       el restaurante cancela el pedido 12 -> se avisa al cliente
   devuelto 12       ya le devolví la plata al cliente del pedido 12
   agotado 3         el producto 3 del menú no se ofrece hasta escribir "disponible 3"
   disponible 3      vuelve a ofrecerlo
   menu              el menú con lo que está agotado
   resumen           ventas de hoy (también "resumen semana" y "resumen mes")
+  reporte           el reporte de la semana (el mismo que llega solo cada lunes)
   pausa / reanudar  dejar de tomar pedidos nuevos / volver a tomarlos
   ayuda             esta lista
 Solo se aceptan desde el teléfono del dueño. El número de quien escribe es confiable porque
@@ -22,7 +24,8 @@ o una cuenta de WhatsApp robada), así que por WhatsApp los comandos piden adem�
 import json
 import re
 from collections import Counter
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from werkzeug.security import check_password_hash
 
@@ -33,19 +36,21 @@ PIN = re.compile(r"pin ([0-9]{6,8})")
 HORAS_DESBLOQUEO = 12
 INTENTOS_MAX_PIN = 5          # en VENTANA_PIN: 6 dígitos y 5 intentos cada 15 minutos hacen inviable adivinarlo
 VENTANA_PIN = 15 * 60
-COMANDOS_SIMPLES = ("ayuda", "comandos", "pedidos", "menu", "pausa", "reanudar")
+COMANDOS_SIMPLES = ("ayuda", "comandos", "pedidos", "menu", "pausa", "reanudar", "reporte")
 RESUMEN = re.compile(r"resumen(?: (hoy|semana|mes))?")
-ACCION = re.compile(r"(pagado|rechazar|salio|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})")
+ACCION = re.compile(r"(pagado|rechazar|salio|entregado|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})")
 
 AYUDA = ("🔧 *Comandos del dueño*\n"
          "*pedidos* - lo que hay por atender\n"
          "*pagado 12* / *rechazar 12* - confirmar o rechazar el pago del pedido 12\n"
          "*salio 12* - avisar al cliente que su pedido va en camino\n"
+         "*entregado 12* - el cliente ya lo recibió (suma un sello y le pido calificar)\n"
          "*cancelar 12* - cancelar el pedido 12 y avisarle al cliente\n"
          "*devuelto 12* - ya le devolviste la plata al cliente del pedido 12\n"
          "*agotado 3* / *disponible 3* - quitar o volver a poner el producto 3 del menú\n"
          "*menu* - ver el menú con lo agotado\n"
          "*resumen* - ventas de hoy (o *resumen semana*, *resumen mes*)\n"
+         "*reporte* - tu reporte de la semana (llega solo cada lunes)\n"
          "*pausa* / *reanudar* - dejar de tomar pedidos / volver a tomarlos\n"
          "Cualquier otro mensaje lo trato como si fueras un cliente (sirve para probar el bot).")
 
@@ -119,6 +124,9 @@ def manejar(negocio_id, negocio, texto, ahora=None):
     if m:
         pagos.expirar_pedidos_vencidos()
         return resumen(negocio_id, negocio, m.group(1) or "hoy", ahora), []
+    if t == "reporte":
+        pagos.expirar_pedidos_vencidos()
+        return reporte_semanal(negocio_id, negocio, ahora), []
     if t == "pausa":
         db.pausar(negocio_id, True)
         return "⏸️ Listo: no tomo pedidos nuevos. Los que ya están en curso siguen. Escribe *reanudar* para volver.", []
@@ -136,6 +144,8 @@ def manejar(negocio_id, negocio, texto, ahora=None):
         return f"No encuentro el pedido #{numero}.", []
     if accion == "salio":
         return _salio(negocio_id, pedido)
+    if accion == "entregado":
+        return _entregado(negocio_id, negocio, pedido)
     if accion == "cancelar":
         return _cancelar(negocio_id, pedido)
     if accion == "devuelto":
@@ -154,11 +164,12 @@ def _listar(negocio_id):
         return estado + "No hay pedidos por atender."
     lineas = [estado + "📋 *Pedidos por atender*"]
     for p in pedidos:
-        items = ", ".join(f"{it['cantidad']}x {it['nombre']}" for it in json.loads(p["items"]))
+        items = ", ".join(textos.texto_item(it) for it in json.loads(p["items"]))
         icono = "🛵" if p["entrega"] == "EN_CAMINO" else ICONO.get(p["estado_pago"], "•")
         entrega = " - EN CAMINO" if p["entrega"] == "EN_CAMINO" else ""
+        para = f" - ⏰ PARA {textos.hora_local(config.NEGOCIOS[negocio_id], p['para'])}" if p["para"] else ""
         lineas.append(f"{icono} #{p['id']} {p['nombre']} - {plata(p['total'])} "
-                      f"- {p['metodo_pago']} {p['estado_pago']}{entrega}\n   {items}")
+                      f"- {p['metodo_pago']} {p['estado_pago']}{entrega}{para}\n   {items}")
         if p["notas"]:
             lineas.append(f"   📝 {p['notas']}")
     return "\n".join(lineas)
@@ -187,6 +198,8 @@ def _decidir_pago(negocio_id, negocio, pedido, aprobado):
         return f"El pedido #{pedido_id} está cancelado.", []
     if not db.marcar_pago_manual(negocio_id, pedido_id, "APROBADO" if aprobado else "RECHAZADO"):
         return f"El pedido #{pedido_id} no está esperando pago (estado: {pedido['estado_pago']}).", []
+    if not aprobado:
+        db.devolver_beneficios()  # si usó un cupón o sellos, los recupera
     if aprobado:
         notificaciones.pedido_pagado(negocio, pedido)
         return (f"✅ Pedido #{pedido_id} marcado como pagado. Ya le avisé al cliente.",
@@ -217,10 +230,34 @@ def _salio(negocio_id, pedido):
             [(pedido["telefono"], f"🛵 ¡Tu pedido va en camino! Llega en unos minutos.{cobro}")])
 
 
+def _entregado(negocio_id, negocio, pedido):
+    """El cliente recibió su pedido: se le suma un sello (si el negocio los usa) y se le pide calificar."""
+    pedido_id = pedido["id"]
+    meta = negocio.get("sellos_meta") or 0
+    if not db.marcar_entrega(negocio_id, pedido_id, "ENTREGADO", sumar_sello=bool(meta)):
+        if pedido["entrega"] == "CANCELADO":
+            return f"El pedido #{pedido_id} está cancelado.", []
+        if pedido["entrega"] == "ENTREGADO":
+            return f"El pedido #{pedido_id} ya estaba marcado como entregado.", []
+        return (f"El pedido #{pedido_id} todavía no está pagado ({pedido['estado_pago']}). "
+                f"Si ya viste la plata, escribe primero: pagado {pedido_id}"), []
+    if pedido["telefono"].startswith("borrado-"):  # el cliente borró sus datos: no hay a quién escribirle
+        return f"✅ Pedido #{pedido_id} entregado.", []
+    db.pedir_calificacion(negocio_id, pedido_id, pedido["telefono"])
+    al_cliente = ("✅ ¡Tu pedido fue entregado! Gracias por pedirnos 🙌\n\n"
+                  "¿Cómo estuvo todo? Responde con un número del *1* al *5* ⭐ (5 es excelente).")
+    if meta:
+        al_cliente += "\n\n" + textos.texto_sellos(db.sellos(negocio_id, pedido["telefono"]), meta)
+    return f"✅ Pedido #{pedido_id} entregado. Le pedí al cliente que califique.", [(pedido["telefono"], al_cliente)]
+
+
 def _cancelar(negocio_id, pedido):
     pedido_id = pedido["id"]
     if not db.marcar_entrega(negocio_id, pedido_id, "CANCELADO"):
+        if pedido["entrega"] == "ENTREGADO":
+            return f"El pedido #{pedido_id} ya fue entregado: no se puede cancelar.", []
         return f"El pedido #{pedido_id} ya estaba cancelado.", []
+    db.devolver_beneficios()  # si usó un cupón o sellos, los recupera
     respuesta = f"🚫 Pedido #{pedido_id} cancelado. Ya le avisé al cliente."
     al_cliente = "😔 Lo sentimos, el restaurante tuvo que cancelar tu pedido."
     if pedido["estado_pago"] in ("APROBADO", "REVISAR"):  # ya pagó: hay que devolverle la plata
@@ -273,8 +310,52 @@ def resumen(negocio_id, negocio, periodo, ahora=None):
     if productos:
         lineas += ["", "🏆 Lo más vendido:"]
         lineas += [f"  {cant} x {nombre}" for nombre, cant in productos.most_common(5)]
+    lineas += _lineas_extra(negocio_id, negocio, ventas, inicio)
     if pendientes:
         lineas.append(f"\n⏳ Pagos pendientes: {len(pendientes)} ({plata(sum(p['total'] for p in pendientes))})")
     if cancelados:
         lineas.append(f"🚫 Cancelados: {len(cancelados)}")
     return "\n".join(lineas)
+
+
+def _lineas_extra(negocio_id, negocio, ventas, inicio):
+    """Lo que el bot hizo por el negocio: ventas extra, descuentos, clientes que vuelven, hora pico y calificación.
+    Solo totales: nunca nombres ni teléfonos de clientes."""
+    lineas = []
+    extra = 0  # pesos que entraron por adiciones y por la sugerencia aceptada
+    for p in ventas:
+        for it in json.loads(p["items"]):
+            extras = sum(e["precio"] for e in it.get("extras") or [])
+            extra += extras * it["cantidad"]
+            if it.get("sugerido"):
+                extra += (it.get("precio", 0) - extras) * it["cantidad"]
+    descuentos = sum(p["descuento"] or 0 for p in ventas)
+    if extra or descuentos:
+        lineas.append("")
+    if extra:
+        lineas.append(f"💡 Vendido de más por adiciones y sugerencias: *{plata(extra)}*")
+    if descuentos:
+        lineas.append(f"🎟️ Descuentos dados (cupones y sellos): {plata(descuentos)}")
+    # Los pedidos de quien borró sus datos tienen todos la misma marca "borrado-...": se siguen contando igual,
+    # así el resumen no cambia cuando alguien ejerce su derecho a borrar
+    telefonos = {p["telefono"] for p in ventas}
+    if telefonos:
+        repiten = db.clientes_que_repiten(negocio_id, telefonos)
+        lineas.append(f"🔁 Clientes que ya han pedido más de una vez: {repiten} de {len(telefonos)}")
+    if ventas:
+        zona = ZoneInfo(negocio["zona_horaria"])
+        horas = Counter(datetime.fromisoformat(p["creado"]).astimezone(zona).hour for p in ventas)
+        hora, cuantos = horas.most_common(1)[0]
+        lineas.append(f"⏰ Hora con más pedidos: {hora % 12 or 12} {'a. m.' if hora < 12 else 'p. m.'} ({cuantos})")
+    notas = [c["estrellas"] for c in db.calificaciones_desde(negocio_id, inicio.astimezone(timezone.utc).isoformat(timespec="seconds"))]
+    if notas:
+        cuantas = "1 opinión" if len(notas) == 1 else f"{len(notas)} opiniones"
+        lineas.append(f"⭐ Calificación promedio: {sum(notas) / len(notas):.1f} de 5 ({cuantas})")
+    return lineas
+
+
+def reporte_semanal(negocio_id, negocio, ahora=None):
+    """El reporte que le llega al dueño cada lunes (y que puede pedir con *reporte*)."""
+    texto = resumen(negocio_id, negocio, "semana", ahora).replace("📊 *Resumen de últimos 7 días*",
+                                                                  "📈 *Tu semana con el bot (últimos 7 días)*")
+    return texto + "\n\nEscribe *resumen mes* para ver el mes completo."
