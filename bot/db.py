@@ -192,6 +192,20 @@ def iniciar_db():
                 respondida   TEXT
             )""")
         con.execute("CREATE INDEX IF NOT EXISTS calificaciones_por_cliente ON calificaciones (negocio_id, telefono)")
+        # "Bandeja de salida" hacia Fudo: cada pedido pagado deja aquí su envío pendiente ANTES de llamar a Fudo.
+        # Si Fudo falla o el servidor se reinicia, el envío sigue aquí y se reintenta: ningún pedido se pierde.
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS fudo_envios (
+                pedido_id    INTEGER PRIMARY KEY, -- un envío por pedido: imposible mandarlo dos veces por error
+                negocio_id   TEXT NOT NULL,
+                estado       TEXT NOT NULL,       -- PENDIENTE, ENVIANDO, ENVIADO, ERROR, DUDOSO, MANUAL
+                intentos     INTEGER NOT NULL DEFAULT 0,
+                proximo      TEXT NOT NULL,       -- cuándo se puede volver a intentar (UTC)
+                venta_fudo   TEXT,                -- id de la venta en Fudo
+                error        TEXT,                -- el último error, para mostrárselo al dueño (sin datos personales)
+                actualizado  TEXT NOT NULL
+            )""")
+        con.execute("CREATE INDEX IF NOT EXISTS fudo_por_estado ON fudo_envios (estado, proximo)")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
         for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT",
                         "por_devolver INTEGER DEFAULT 0",  # 1: entró plata de un pedido que no va a salir
@@ -202,7 +216,8 @@ def iniciar_db():
                         "premio_sellos INTEGER DEFAULT 0", # sellos que se gastaron en este pedido (domicilio gratis)
                         "beneficio_devuelto INTEGER DEFAULT 0",  # 1: el cupón/sellos se devolvieron (pedido caído)
                         "para TEXT",                       # pedido programado: fecha y hora local (ISO)
-                        "recordado INTEGER DEFAULT 0"):    # 1: ya se le recordó al dueño el pedido programado
+                        "recordado INTEGER DEFAULT 0",     # 1: ya se le recordó al dueño el pedido programado
+                        "recoger INTEGER DEFAULT 0"):      # 1: el cliente lo recoge en el local (sin domicilio)
             _agregar_columna(con, "pedidos", columna)
         # Una conversación crea como máximo un pedido, aunque el cliente mande "si" dos veces a la vez
         con.execute("CREATE UNIQUE INDEX IF NOT EXISTS un_pedido_por_sesion ON pedidos (sesion)")
@@ -478,7 +493,8 @@ class BeneficioNoDisponible(Exception):
 
 
 def crear_pedido(negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago, estado_pago, referencia,
-                 notas=None, ubicacion=None, sesion=None, descuento=0, cupon=None, premio_sellos=0, para=None):
+                 notas=None, ubicacion=None, sesion=None, descuento=0, cupon=None, premio_sellos=0, para=None,
+                 recoger=False):
     """Guarda el pedido confirmado. Devuelve (pedido_id, referencia, nuevo).
     "sesion" identifica la conversación: si ya creó un pedido (dos "si" a la vez), se devuelve
     ese mismo pedido con nuevo=False en lugar de crear otro.
@@ -488,11 +504,11 @@ def crear_pedido(negocio_id, telefono, nombre, direccion, zona, items, total, me
         try:
             cur = con.execute(
                 "INSERT INTO pedidos (negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago,"
-                " estado_pago, referencia, notas, ubicacion, sesion, creado, descuento, cupon, premio_sellos, para)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " estado_pago, referencia, notas, ubicacion, sesion, creado, descuento, cupon, premio_sellos, para,"
+                " recoger) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (negocio_id, telefono, nombre, direccion, zona, json.dumps(items, ensure_ascii=False),
                  total, metodo_pago, estado_pago, referencia, notas, ubicacion, sesion, ahora_utc(),
-                 descuento, cupon, premio_sellos, para))
+                 descuento, cupon, premio_sellos, para, int(bool(recoger))))
         except sqlite3.IntegrityError:
             if sesion is None:
                 raise
@@ -750,7 +766,7 @@ def reiniciar_negocio(negocio_id, telefonos=()):
     """Borra pedidos, conversaciones, agotados y pausa de UN negocio (solo para el de demostración)."""
     with db() as con:
         for tabla in ("pedidos", "sesiones", "agotados", "pausas", "pide_persona", "cupones", "cupones_usados",
-                      "sellos", "calificaciones"):
+                      "sellos", "calificaciones", "fudo_envios"):
             con.execute(f"DELETE FROM {tabla} WHERE negocio_id=?", (negocio_id,))
         con.executemany("DELETE FROM mensajes WHERE telefono=?", [(t,) for t in telefonos])
         # Si ya no queda ningún pedido de nadie, la numeración vuelve a empezar en #1 (solo pasa en la base de la demo)
@@ -890,3 +906,100 @@ def pedidos_desde(negocio_id, desde_utc):
     with db() as con:
         return con.execute("SELECT * FROM pedidos WHERE negocio_id=? AND creado >= ? ORDER BY id",
                            (negocio_id, desde_utc)).fetchall()
+
+
+# ---------------------------------------------------------------- envíos a Fudo (bandeja de salida)
+# Estados: PENDIENTE (por enviar o reintentar) -> ENVIANDO (un proceso lo está mandando) -> ENVIADO.
+# ERROR: Fudo lo rechazó (p. ej. un producto sin código de Fudo); no se reintenta solo.
+# DUDOSO: se cortó la conexión DESPUÉS de mandarlo; pudo quedar creado en Fudo, así que no se reintenta solo
+#         (reintentar podría duplicar la venta): el dueño revisa Fudo y decide.
+# MANUAL: el dueño dijo que ya está en Fudo (lo pasó a mano).
+FUDO_ESTADOS_CERRADOS = ("ENVIADO", "MANUAL")
+
+
+def encolar_fudo(negocio_id, pedido_id):
+    """Deja el pedido en la bandeja de salida. Si ya estaba, no hace nada: nunca hay dos envíos del mismo pedido.
+    Devuelve True si quedó en la bandeja por primera vez."""
+    with db() as con:
+        return con.execute("INSERT OR IGNORE INTO fudo_envios (pedido_id, negocio_id, estado, proximo, actualizado)"
+                           " VALUES (?, ?, 'PENDIENTE', ?, ?)",
+                           (pedido_id, negocio_id, ahora_utc(), ahora_utc())).rowcount == 1
+
+
+def reclamar_envios_fudo(negocio_id, limite=20):
+    """Toma los envíos que toca hacer ahora y los marca ENVIANDO. El UPDATE con "AND estado='PENDIENTE'" hace
+    que, con varios procesos del servidor, cada envío lo tome uno solo. Devuelve los pedidos reclamados."""
+    reclamados = []
+    with db() as con:
+        candidatos = con.execute("SELECT pedido_id FROM fudo_envios WHERE negocio_id=? AND estado='PENDIENTE'"
+                                 " AND proximo <= ? ORDER BY pedido_id LIMIT ?",
+                                 (negocio_id, ahora_utc(), limite)).fetchall()
+        for c in candidatos:
+            if con.execute("UPDATE fudo_envios SET estado='ENVIANDO', intentos=intentos+1, actualizado=?"
+                           " WHERE pedido_id=? AND estado='PENDIENTE'", (ahora_utc(), c["pedido_id"])).rowcount:
+                reclamados.append(con.execute("SELECT * FROM pedidos WHERE id=?", (c["pedido_id"],)).fetchone())
+    return [p for p in reclamados if p is not None]
+
+
+def resultado_envio_fudo(pedido_id, estado, error=None, venta_fudo=None, espera_segundos=0):
+    """Guarda cómo terminó un intento. Con PENDIENTE, el siguiente intento será en "espera_segundos"."""
+    with db() as con:
+        con.execute("UPDATE fudo_envios SET estado=?, error=?, venta_fudo=COALESCE(?, venta_fudo), proximo=?,"
+                    " actualizado=? WHERE pedido_id=?",
+                    (estado, (error or "")[:300] or None, venta_fudo, hace_utc(seconds=-espera_segundos),
+                     ahora_utc(), pedido_id))
+
+
+def intentos_fudo(pedido_id):
+    with db() as con:
+        fila = con.execute("SELECT intentos FROM fudo_envios WHERE pedido_id=?", (pedido_id,)).fetchone()
+    return fila["intentos"] if fila else 0
+
+
+def envios_fudo_trabados(minutos=5):
+    """Envíos que quedaron en ENVIANDO (el proceso se cayó a mitad de camino) se pasan a DUDOSO: no se sabe si
+    llegaron a Fudo. Devuelve los que cambiaron, para avisarle al dueño."""
+    with db() as con:
+        trabados = con.execute("SELECT * FROM fudo_envios WHERE estado='ENVIANDO' AND actualizado < ?",
+                               (hace_utc(minutes=minutos),)).fetchall()
+        cambiados = []
+        for t in trabados:
+            if con.execute("UPDATE fudo_envios SET estado='DUDOSO', error=?, actualizado=? WHERE pedido_id=?"
+                           " AND estado='ENVIANDO'", ("El envío se interrumpió: revisa si quedó en Fudo.",
+                                                     ahora_utc(), t["pedido_id"])).rowcount:
+                cambiados.append(t)
+    return cambiados
+
+
+def negocios_con_envios_fudo():
+    with db() as con:
+        return [f["negocio_id"] for f in con.execute(
+            "SELECT DISTINCT negocio_id FROM fudo_envios WHERE estado='PENDIENTE' AND proximo <= ?", (ahora_utc(),))]
+
+
+def envio_fudo(negocio_id, pedido_id):
+    with db() as con:
+        return con.execute("SELECT * FROM fudo_envios WHERE pedido_id=? AND negocio_id=?",
+                           (pedido_id, negocio_id)).fetchone()
+
+
+def envios_fudo_de(negocio_id, pedido_ids):
+    """{pedido_id: fila} para mostrar el estado de Fudo de varios pedidos en el panel."""
+    ids = list(pedido_ids)
+    if not ids:
+        return {}
+    marcas = ",".join("?" * len(ids))
+    with db() as con:
+        filas = con.execute(f"SELECT * FROM fudo_envios WHERE negocio_id=? AND pedido_id IN ({marcas})",
+                            [negocio_id, *ids]).fetchall()
+    return {f["pedido_id"]: f for f in filas}
+
+
+def decidir_envio_fudo(negocio_id, pedido_id, accion):
+    """El dueño decide sobre un envío con problema (ERROR o DUDOSO):
+    "reenviar" -> vuelve a PENDIENTE; "manual" -> ya está en Fudo (lo pasó a mano). True si cambió algo."""
+    nuevo = "PENDIENTE" if accion == "reenviar" else "MANUAL"
+    with db() as con:
+        return con.execute("UPDATE fudo_envios SET estado=?, error=NULL, proximo=?, actualizado=? WHERE pedido_id=?"
+                           " AND negocio_id=? AND estado IN ('ERROR', 'DUDOSO')",
+                           (nuevo, ahora_utc(), ahora_utc(), pedido_id, negocio_id)).rowcount == 1

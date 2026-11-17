@@ -12,8 +12,8 @@ import json
 import os
 
 from . import config, whatsapp
-from .calculos import items_del_carrito, plata, total
-from .textos import hora_local, link_mapa, texto_cambio, texto_item
+from .calculos import domicilio, items_del_carrito, plata, total
+from .textos import RECOGE, hora_local, link_mapa, texto_cambio, texto_item
 
 
 def _a_consola(texto):
@@ -58,6 +58,12 @@ def _lineas_pedido(nombre, telefono, zona, direccion, ubicacion, notas, items, n
     return lineas + [f"  {texto_item(it)}" for it in items]
 
 
+def _cuando_sale(pedido_id, recoge):
+    if recoge:
+        return f"  🏃 LO RECOGE EN EL LOCAL. Cuando esté listo escribe: listo {pedido_id}"
+    return f"  Cuando salga el domiciliario escribe: salio {pedido_id}"
+
+
 def _linea_descuento(descuento, cupon=None, premio_sellos=0):
     partes = ([f"cupón {cupon}"] if cupon else []) + (["domicilio gratis por sellos"] if premio_sellos else [])
     return f"  descuento: -{plata(descuento)} ({', '.join(partes)})" if descuento else None
@@ -65,16 +71,18 @@ def _linea_descuento(descuento, cupon=None, premio_sellos=0):
 
 def nuevo_pedido(negocio, telefono, s):
     """Pedido confirmado con efectivo o transferencia."""
-    zona = negocio["zonas"][s["zona"]]
+    recoge = s.get("recoger")
     valor = plata(total(negocio, s))
     if s["pago"] == "efectivo":
-        pago = f"COBRAR AL ENTREGAR {valor}{texto_cambio(negocio, s)}"
+        pago = f"COBRAR AL RECOGER {valor}" if recoge else f"COBRAR AL ENTREGAR {valor}{texto_cambio(negocio, s)}"
     else:
         pago = f"{config.NOMBRE_PAGO[s['pago']]} {valor}  (PENDIENTE: no despachar hasta ver el pago)"
-    lineas = [f"🛵 [NUEVO PEDIDO #{s['pedido_id']}] {negocio['nombre']}"]
-    lineas += _lineas_pedido(s["nombre"], telefono, zona["nombre"], s["direccion"],
+    lineas = [f"{'🏃' if recoge else '🛵'} [NUEVO PEDIDO #{s['pedido_id']}{' PARA RECOGER' if recoge else ''}] "
+              f"{negocio['nombre']}"]
+    zona, direccion = (RECOGE, "en el local") if recoge else (negocio["zonas"][s["zona"]]["nombre"], s["direccion"])
+    lineas += _lineas_pedido(s["nombre"], telefono, zona, direccion,
                              s.get("ubicacion"), s.get("notas"), items_del_carrito(negocio, s), negocio, s.get("para"))
-    sin_descuento = sum(it["precio"] * it["cantidad"] for it in items_del_carrito(negocio, s)) + zona["costo"]
+    sin_descuento = sum(it["precio"] * it["cantidad"] for it in items_del_carrito(negocio, s)) + domicilio(negocio, s)
     descuento = _linea_descuento(sin_descuento - total(negocio, s), (s.get("cupon") or {}).get("codigo"),
                                  s.get("premio_sellos"))
     if descuento:
@@ -83,7 +91,7 @@ def nuevo_pedido(negocio, telefono, s):
     if s["pago"] == "transferencia":
         lineas.append(f"  Cuando veas la plata en tu cuenta escribe: pagado {s['pedido_id']}")
     else:
-        lineas.append(f"  Cuando salga el domiciliario escribe: salio {s['pedido_id']}")
+        lineas.append(_cuando_sale(s["pedido_id"], recoge))
     _avisar(negocio, "\n".join(lineas),
             resumen=f"Nuevo pedido #{s['pedido_id']} de {s['nombre']} por {valor} ({config.NOMBRE_PAGO[s['pago']]})")
 
@@ -100,7 +108,7 @@ def pedido_pagado(negocio, pedido, tardio=False):
     if descuento:
         lineas.append(descuento)
     lineas.append(f"  total: {plata(pedido['total'])}  ({config.NOMBRE_PAGO[pedido['metodo_pago']]})")
-    lineas.append(f"  Cuando salga el domiciliario escribe: salio {pedido['id']}")
+    lineas.append(_cuando_sale(pedido["id"], pedido["recoger"]))
     _avisar(negocio, "\n".join(lineas),
             resumen=f"Pedido #{pedido['id']} PAGADO de {pedido['nombre']} por {plata(pedido['total'])}")
 
@@ -151,6 +159,17 @@ def calificacion_baja(negocio, pedido_id, estrellas):
 def comentario_cliente(negocio, pedido_id, comentario):
     _avisar(negocio, f"💬 [COMENTARIO] Pedido #{pedido_id}: \"{comentario}\"",
             resumen=f"Comentario de un cliente sobre el pedido #{pedido_id}")
+
+
+def fudo_fallo(negocio, pedido_id, motivo, dudoso):
+    """Un pedido no pudo llegar a Fudo. El pedido NO se pierde: sigue en el panel y en este WhatsApp."""
+    if dudoso:
+        que_hacer = ("Revisa en Fudo si la venta quedó creada. En el panel: si está, toca *Ya está en Fudo*; "
+                     "si no, toca *Reenviar a Fudo*.")
+    else:
+        que_hacer = "Arregla el problema y toca *Reenviar a Fudo* en el panel, o pásalo a Fudo a mano."
+    _avisar(negocio, f"⚠️ [FUDO] El pedido #{pedido_id} no llegó a Fudo: {motivo}\n{que_hacer}",
+            resumen=f"El pedido #{pedido_id} no llegó a Fudo: revisar")
 
 
 def descuento_repetido(negocio, pedido):

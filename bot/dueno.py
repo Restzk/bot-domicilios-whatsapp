@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 
 from werkzeug.security import check_password_hash
 
-from . import cola, config, db, horario, notificaciones, pagos, textos, whatsapp
+from . import cola, config, db, fudo, horario, notificaciones, pagos, textos, whatsapp
 from .calculos import plata
 
 PIN = re.compile(r"pin ([0-9]{6,8})")
@@ -38,12 +38,13 @@ INTENTOS_MAX_PIN = 5          # en VENTANA_PIN: 6 dígitos y 5 intentos cada 15 
 VENTANA_PIN = 15 * 60
 COMANDOS_SIMPLES = ("ayuda", "comandos", "pedidos", "menu", "pausa", "reanudar", "reporte")
 RESUMEN = re.compile(r"resumen(?: (hoy|semana|mes))?")
-ACCION = re.compile(r"(pagado|rechazar|salio|entregado|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})")
+ACCION = re.compile(r"(pagado|rechazar|salio|listo|entregado|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})")
 
 AYUDA = ("🔧 *Comandos del dueño*\n"
          "*pedidos* - lo que hay por atender\n"
          "*pagado 12* / *rechazar 12* - confirmar o rechazar el pago del pedido 12\n"
          "*salio 12* - avisar al cliente que su pedido va en camino\n"
+         "*listo 12* - avisar que su pedido para recoger ya está listo\n"
          "*entregado 12* - el cliente ya lo recibió (suma un sello y le pido calificar)\n"
          "*cancelar 12* - cancelar el pedido 12 y avisarle al cliente\n"
          "*devuelto 12* - ya le devolviste la plata al cliente del pedido 12\n"
@@ -142,8 +143,8 @@ def manejar(negocio_id, negocio, texto, ahora=None):
     pedido = db.obtener_pedido(negocio_id, numero)  # el resto de comandos actúan sobre un pedido
     if pedido is None:
         return f"No encuentro el pedido #{numero}.", []
-    if accion == "salio":
-        return _salio(negocio_id, pedido)
+    if accion in ("salio", "listo"):  # "listo" es lo natural para un pedido que se recoge; hacen lo mismo
+        return _salio(negocio_id, negocio, pedido)
     if accion == "entregado":
         return _entregado(negocio_id, negocio, pedido)
     if accion == "cancelar":
@@ -202,6 +203,7 @@ def _decidir_pago(negocio_id, negocio, pedido, aprobado):
         db.devolver_beneficios()  # si usó un cupón o sellos, los recupera
     if aprobado:
         notificaciones.pedido_pagado(negocio, pedido)
+        fudo.programar_envio(negocio_id, pedido_id)  # pagado: a Fudo (si el restaurante lo tiene activo)
         return (f"✅ Pedido #{pedido_id} marcado como pagado. Ya le avisé al cliente.",
                 [(pedido["telefono"], "✅ ¡Confirmamos tu pago! Tu pedido ya está en preparación.")])
     if pedido["estado_pago"] == "REVISAR":  # Wompi sí cobró, aunque otro valor: esa plata hay que devolverla
@@ -215,16 +217,24 @@ def _decidir_pago(negocio_id, negocio, pedido, aprobado):
                                   "Si crees que es un error, escribe *asesor*. Escribe *hola* para hacer otro pedido.")])
 
 
-def _salio(negocio_id, pedido):
-    """La regla la impone db.marcar_entrega; aquí solo se explica al dueño por qué no se pudo."""
+def _salio(negocio_id, negocio, pedido):
+    """La regla la impone db.marcar_entrega; aquí solo se explica al dueño por qué no se pudo.
+    Un pedido para recoger usa el mismo paso, pero al cliente se le dice que ya puede pasar por él."""
     pedido_id = pedido["id"]
+    recoge = bool(pedido["recoger"])
     if not db.marcar_entrega(negocio_id, pedido_id, "EN_CAMINO"):
         if pedido["entrega"] == "CANCELADO":
             return f"El pedido #{pedido_id} está cancelado.", []
         if pedido["estado_pago"] not in db.VENDIDO:
             return (f"El pedido #{pedido_id} todavía no está pagado ({pedido['estado_pago']}). "
                     f"Si ya viste la plata, escribe primero: pagado {pedido_id}"), []
-        return f"El pedido #{pedido_id} ya estaba marcado en camino.", []
+        return f"El pedido #{pedido_id} ya estaba marcado {'como listo' if recoge else 'en camino'}.", []
+    if recoge:
+        cobro = (f" Paga {plata(pedido['total'])} en efectivo al recogerlo."
+                 if pedido["estado_pago"] == "CONTRA_ENTREGA" else "")
+        return (f"✅ Pedido #{pedido_id} listo para recoger. Ya le avisé al cliente.",
+                [(pedido["telefono"], f"✅ ¡Tu pedido está listo! Pasa por él a {textos.direccion_local(negocio)}."
+                                      f"{cobro}")])
     cobro = (f" Ten listos {plata(pedido['total'])} en efectivo." if pedido["estado_pago"] == "CONTRA_ENTREGA" else "")
     return (f"🛵 Pedido #{pedido_id} en camino. Ya le avisé al cliente.",
             [(pedido["telefono"], f"🛵 ¡Tu pedido va en camino! Llega en unos minutos.{cobro}")])

@@ -51,11 +51,14 @@
     {# Suena igual que los avisos de WhatsApp: un link sin pagar todavía no es un pedido que haya que preparar #}
     <tr data-pedido="{{ p.id }}" data-etiqueta="#{{ p.id }}"{% if not p.entrega and not (p.metodo_pago == "link" and p.estado_pago == "PENDIENTE") %} data-aviso="{{ p.id }}:{{ p.estado_pago }}:{{ p.creado }}"{% endif %}>
       <td><strong>#{{ p.id }}</strong>{% if p.para %}<br><strong>⏰ Para {{ hora_local(negocio, p.para) }}</strong>{% endif %}</td>
-      <td>{{ p.nombre }}<br><span class="suave">{{ p.telefono }}<br>{{ p.zona }}, {{ p.direccion }}</span>
+      <td>{{ p.nombre }}<br><span class="suave">{{ p.telefono }}<br>{% if p.recoger %}</span><strong>🏃 Recoge en el local</strong><span class="suave">{% else %}{{ p.zona }}, {{ p.direccion }}{% endif %}</span>
         {% if p.ubicacion %}<br><a href="https://maps.google.com/?q={{ p.ubicacion }}" rel="noopener noreferrer" target="_blank">📍 Ver mapa</a>{% endif %}</td>
       <td>{% for it in p["items"] | fromjson %}{{ it.cantidad }} × {{ it.nombre }}{% if it.extras %}<br><span class="suave">&nbsp;&nbsp;+ {{ it.extras | map(attribute="nombre") | join(", ") }}</span>{% endif %}<br>{% endfor %}
         {% if p.notas %}<span class="suave">📝 {{ p.notas }}</span>{% endif %}</td>
-      <td>{{ plata(p.total) }}{% if p.descuento %}<br><span class="suave">🎟️ con descuento de {{ plata(p.descuento) }}{% if p.cupon %} ({{ p.cupon }}){% endif %}{% if p.premio_sellos %} (domicilio gratis por sellos){% endif %}</span>{% endif %}<br><span class="suave">{{ nombre_metodo.get(p.metodo_pago, p.metodo_pago) }}<br>{{ nombre_estado.get(p.estado_pago, p.estado_pago) }}{% if p.entrega %} · {{ nombre_entrega.get(p.entrega, p.entrega) }}{% endif %}</span>
+      <td>{{ plata(p.total) }}{% if p.descuento %}<br><span class="suave">🎟️ con descuento de {{ plata(p.descuento) }}{% if p.cupon %} ({{ p.cupon }}){% endif %}{% if p.premio_sellos %} (domicilio gratis por sellos){% endif %}</span>{% endif %}<br><span class="suave">{{ nombre_metodo.get(p.metodo_pago, p.metodo_pago) }}<br>{{ nombre_estado.get(p.estado_pago, p.estado_pago) }}{% if p.entrega == "EN_CAMINO" and p.recoger %} · ✅ Listo para recoger{% elif p.entrega %} · {{ nombre_entrega.get(p.entrega, p.entrega) }}{% endif %}</span>
+        {% set envio = envios_fudo.get(p.id) %}
+        {% if envio %}<br><span class="{{ '' if envio.estado in ('ENVIADO', 'MANUAL', 'PENDIENTE', 'ENVIANDO') else 'alerta-fudo' }}">{{ nombre_fudo.get(envio.estado, envio.estado) }}{% if envio.venta_fudo %} · venta {{ envio.venta_fudo }}{% endif %}</span>
+          {% if envio.error and envio.estado in ('ERROR', 'DUDOSO') %}<br><span class="suave">{{ envio.error }}</span>{% endif %}{% endif %}
         {% if p.pago_tardio %}<br><strong>⚠️ Pagó tarde: confirma con el cliente antes de despachar</strong>{% endif %}</td>
       <td class="no-imprimir"><div class="fila">
         {% for accion in acciones if accion == "cancelar"
@@ -64,9 +67,17 @@
              or (accion == "entregado" and p.estado_pago in vendido and p.entrega in (none, "EN_CAMINO")) %}
         <form method="post" action="{{ url_for('panel.accion_pedido', pedido_id=p.id, accion=accion) }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="{{ 'peligro' if accion in ('rechazar', 'cancelar') }}">{{ {"pagado": "✅ Pagado", "rechazar": "Rechazar pago", "salio": "🛵 Salió", "entregado": "📦 Entregado", "cancelar": "Cancelar"}[accion] }}</button>
+          <button class="{{ 'peligro' if accion in ('rechazar', 'cancelar') }}">{{ "✅ Listo para recoger" if accion == "salio" and p.recoger else {"pagado": "✅ Pagado", "rechazar": "Rechazar pago", "salio": "🛵 Salió", "entregado": "📦 Entregado", "cancelar": "Cancelar"}[accion] }}</button>
         </form>
         {% endfor %}
+        {% if fudo_activo %}{% set envio = envios_fudo.get(p.id) %}
+        {% for accion_fudo, texto in ([("reenviar", "📤 Reenviar a Fudo"), ("manual", "✅ Ya está en Fudo")] if envio and envio.estado in ("ERROR", "DUDOSO")
+              else [("enviar", "📤 Enviar a Fudo")] if not envio and p.estado_pago in vendido and p.entrega != "CANCELADO" else []) %}
+        <form method="post" action="{{ url_for('panel.accion_fudo', pedido_id=p.id, accion=accion_fudo) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button>{{ texto }}</button>
+        </form>
+        {% endfor %}{% endif %}
         <button type="button" data-imprimir>🖨️ Imprimir</button>
       </div></td>
     </tr>

@@ -9,7 +9,8 @@ from bot import config, db, demo
 LLAVES = {"DEMO": "1", "DEMO_WOMPI_PUBLIC": "pub_test_DEMO", "DEMO_WOMPI_INTEGRITY": "demo_integrity",
           "DEMO_WOMPI_EVENTS": "demo_events"}
 # categoría Hamburguesas, producto 1, una unidad, sin adiciones (0), terminar (0), "no gracias" a la bebida sugerida (2)
-PRODUCTO_1 = ["hola", "1", "1", "1", "0", "0", "2"]
+# "1" = domicilio (la demo pregunta primero: ¿domicilio o recoger?)
+PRODUCTO_1 = ["hola", "1", "1", "1", "1", "0", "0", "2"]
 PEDIDO_CON_LINK = [*PRODUCTO_1, "Ana", "1", "Calle 10 #5-20", "3", "si"]  # 22.000 + 4.000
 
 
@@ -47,6 +48,23 @@ class TestDemo(unittest.TestCase):
         texto = " ".join(m["texto"] for m in self.chat("cliente"))
         return re.search(r"/demo/pagar/[\w-]+", texto).group()
 
+    def test_datos_que_no_son_texto_se_rechazan_con_400(self):
+        # Encontrado con pruebas_de_ataque/datos_raros.py: antes todos estos daban 500 (el servidor se rompía)
+        for raro in (123, None, ["hola"], {"x": 1}, True):
+            self.assertEqual(self.c.post("/demo/cliente", json={"texto": raro}).status_code, 400, raro)
+            self.assertEqual(self.c.post("/demo/dueno", json={"texto": raro}).status_code, 400, raro)
+        self.assertEqual(self.c.post("/demo/cliente", json={"texto": "hola", "visible": 5}).status_code, 400)
+        self.assertEqual(self.c.post("/demo/cliente", json=["hola"]).status_code, 400)
+        self.assertEqual(self.c.post("/demo/cliente", data="no es json").status_code, 400)
+        self.assertEqual(self.chat("cliente"), [])  # nada de eso llegó al bot
+        self.assertEqual(self.c.post("/demo/cliente", json={"texto": "hola"}).status_code, 200)  # lo normal sigue
+
+    def test_texto_gigante_se_recorta_y_el_vacio_se_ignora(self):
+        self.assertEqual(self.c.post("/demo/cliente", json={"texto": ""}).status_code, 200)
+        self.assertEqual(self.chat("cliente"), [])
+        self.c.post("/demo/cliente", json={"texto": "a" * 5000})
+        self.assertLessEqual(len(self.chat("cliente")[0]["texto"]), 500)
+
     def test_pagina_principal(self):
         r = self.c.get("/demo/")
         self.assertEqual(r.status_code, 200)
@@ -73,7 +91,7 @@ class TestDemo(unittest.TestCase):
         self.assertIn("no fue aprobado", self.chat("cliente")[-1]["texto"])
 
     def test_tocar_una_lista_muestra_su_titulo_y_avanza(self):
-        self.cliente("hola")
+        self.cliente("hola", "1")  # domicilio
         filas = self.chat("cliente")[-1]["filas"]
         hamburguesas = next(f for f in filas if f["title"] == "Hamburguesas")
         self.c.post("/demo/cliente", json={"texto": hamburguesas["id"], "visible": hamburguesas["title"]})

@@ -21,8 +21,13 @@ Después, en otra terminal, desde la carpeta del proyecto:
 | `bloqueo_del_panel.py` | Adivinar la clave del panel probando muchas veces | Después de 5 claves malas, el intento 6 recibe 429 y queda bloqueado 15 minutos |
 | `pago_falso.py` | Hacerse pasar por Wompi con un pago aprobado inventado | 401: la firma no es de Wompi y el pedido sigue sin pagar |
 | `enlaces_en_el_nombre.py` | Meter enlaces de phishing en el nombre del cliente | Bloquea todas las trampas; "Carlos" y "Pedro" pasan |
+| `datos_raros.py` | Mandar datos que no son texto (número, lista, `None`...) y una inyección SQL en el nombre | Los datos raros reciben 400; texto gigante y vacío dan 200; la inyección SQL queda guardada como un nombre más |
 
-`enlaces_en_el_nombre.py` encontró una falla real: `nequi.com.shop.mx` se colaba. Se corrigió en el commit
-"Filtro de enlaces: bloquea dominios disfrazados y de otros paises", con pruebas en `tests/test_seguridad.py`.
+Dos de estos scripts encontraron fallas reales, que ya están corregidas:
+- `enlaces_en_el_nombre.py`: `nequi.com.shop.mx` se colaba. Commit "Filtro de enlaces: bloquea dominios
+  disfrazados y de otros paises", con pruebas en `tests/test_seguridad.py`.
+- `datos_raros.py`: un número o una lista en vez de texto rompía la demo (error 500, porque `.strip()` solo
+  existe para textos). Ahora la demo responde 400. Pruebas en `tests/test_demo.py`. Solo afectaba a la demo: los
+  mensajes reales de WhatsApp siempre llegan como texto y firmados por Meta.
 
 Úsalos solo contra tu propia demo. Probar ataques contra sistemas ajenos sin permiso es delito.

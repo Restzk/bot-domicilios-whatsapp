@@ -140,6 +140,11 @@ def procesar_evento_pago(negocio_id, evento, checksum_header=None):
             notificaciones.alerta_monto(negocio, resultado["pedido"], monto)
         elif resultado and resultado["estado"] == "APROBADO":
             notificaciones.pedido_pagado(negocio, resultado["pedido"], resultado["tardio"])
+            # Pagado y a tiempo: va directo a Fudo. Un pago tardío no, porque primero hay que confirmar con el
+            # cliente (el dueño lo manda desde el panel con "Enviar a Fudo")
+            if not resultado["tardio"]:
+                from . import fudo  # aquí y no arriba: fudo -> textos -> pagos formaría un círculo de imports
+                fudo.programar_envio(negocio_id, resultado["pedido"]["id"])
         if resultado and not resultado.get("beneficio_ok", True):
             notificaciones.descuento_repetido(negocio, resultado["pedido"])
     except Exception:

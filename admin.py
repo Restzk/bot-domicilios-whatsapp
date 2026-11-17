@@ -8,8 +8,11 @@ ADMIN: tareas del dueño del bot (tú), desde la terminal.
   python admin.py telefono pizzeria-sol 1234567890 conecta su número de WhatsApp (el "phone_id" que da Meta)
   python admin.py exportar pizzeria-sol            imprime su configuración (JSON) para revisarla o editarla
   python admin.py importar pizzeria-sol datos.json reemplaza su configuración por la de un archivo JSON
+  python admin.py fudo pizzeria-sol                prueba las llaves de Fudo y llena los códigos de Fudo del menú
+                                                   (empareja por nombre exacto; los que no, te los muestra)
 Después de crear un restaurante: pon sus llaves de Wompi en las variables de entorno
 <PREFIJO>_WOMPI_PUBLIC / _INTEGRITY / _EVENTS y entra al panel para cambiar menú, zonas y horario.
+Para Fudo: <PREFIJO>_FUDO_KEY y <PREFIJO>_FUDO_SECRET (Fudo > Administración > Usuarios, Plan Pro).
 """
 import copy
 import getpass
@@ -106,9 +109,54 @@ def importar(negocio_id, ruta):
     print(f"Configuración de {negocio_id} actualizada.")
 
 
+def _normalizar_nombre(texto):
+    return " ".join(str(texto or "").lower().split())
+
+
+def conectar_fudo(negocio_id):
+    """Comprueba las llaves (pide un token y lista los productos de Fudo) y llena el código de Fudo de cada
+    producto del menú cuyo nombre coincide exacto. NO crea ninguna venta: es seguro correrlo cuando quieras."""
+    from bot import fudo
+    if negocio_id not in config.NEGOCIOS:
+        sys.exit(f"No existe el negocio {negocio_id}.")
+    negocio = config.NEGOCIOS[negocio_id]
+    if not fudo.llaves_puestas(negocio):
+        prefijo = negocio.get("prefijo_env")
+        sys.exit(f"Faltan las variables de entorno {prefijo}_FUDO_KEY y {prefijo}_FUDO_SECRET.")
+    try:
+        productos = fudo.productos(negocio_id, negocio)
+    except fudo.ErrorFudo as e:
+        sys.exit(f"Fudo respondió con un error: {e}")
+    print(f"✅ Llaves correctas. Fudo tiene {len(productos)} productos.")
+    por_nombre = {}
+    for pid, nombre, _precio in productos:
+        por_nombre.setdefault(_normalizar_nombre(nombre), []).append(pid)
+    datos = copy.deepcopy(negocio)
+    sin_codigo = []
+    for num, item in datos["menu"].items():
+        if item.get("fudo_id"):
+            continue
+        candidatos = por_nombre.get(_normalizar_nombre(item["nombre"]), [])
+        if len(candidatos) == 1:  # solo si hay UNO con ese nombre: con dos iguales, mejor que lo elija una persona
+            item["fudo_id"] = str(candidatos[0])
+            print(f"  {num}. {item['nombre']} -> código Fudo {candidatos[0]}")
+        else:
+            sin_codigo.append(item["nombre"])
+    negocios.guardar(negocio_id, datos)
+    if sin_codigo:
+        print("\nEstos productos no tienen código de Fudo (ponlo a mano en el panel > Menú):")
+        for nombre in sin_codigo:
+            print(f"  - {nombre}")
+        print("\nProductos en Fudo (código, nombre, precio):")
+        for pid, nombre, precio in productos[:300]:
+            print(f"  {pid:>8}  {nombre}  {precio}")
+    else:
+        print("\n✅ Todos los productos del menú tienen su código de Fudo.")
+
+
 if __name__ == "__main__":
     comandos = {"negocios": (listar, 0), "nuevo": (nuevo, 2), "clave": (clave, 1), "pin": (pin, 1),
-                "telefono": (telefono, 2),
+                "telefono": (telefono, 2), "fudo": (conectar_fudo, 1),
                 "exportar": (exportar, 1), "importar": (importar, 2)}
     if len(sys.argv) < 2 or sys.argv[1] not in comandos or len(sys.argv) - 2 != comandos[sys.argv[1]][1]:
         sys.exit(__doc__)

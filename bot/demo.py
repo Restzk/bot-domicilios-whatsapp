@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 
 from flask import Blueprint, abort, jsonify, redirect, render_template, request, session, url_for
 
-from . import antispam, config, db, dueno, flujo, negocios, pagos, textos, whatsapp
+from . import antispam, config, db, dueno, flujo, fudo, negocios, pagos, textos, whatsapp
 from .calculos import plata
 
 NEGOCIO = "demo"
@@ -70,34 +70,34 @@ def negocio_demo():
         "politica_datos": None,
         "prefijo_env": "DEMO",
         "menu": {
-            1: {"nombre": "Hamburguesa clásica", "precio": 22000, "categoria": "Hamburguesas",
+            1: {"fudo_id": "1001", "nombre": "Hamburguesa clásica", "precio": 22000, "categoria": "Hamburguesas",
                 "adiciones": ADICIONES_HAMBURGUESA},
-            2: {"nombre": "Hamburguesa doble queso", "precio": 28000, "categoria": "Hamburguesas",
+            2: {"fudo_id": "1002", "nombre": "Hamburguesa doble queso", "precio": 28000, "categoria": "Hamburguesas",
                 "adiciones": ADICIONES_HAMBURGUESA},
-            3: {"nombre": "Hamburguesa con tocineta", "precio": 27000, "categoria": "Hamburguesas",
+            3: {"fudo_id": "1003", "nombre": "Hamburguesa con tocineta", "precio": 27000, "categoria": "Hamburguesas",
                 "adiciones": ADICIONES_HAMBURGUESA},
-            4: {"nombre": "Hamburguesa de pollo", "precio": 24000, "categoria": "Hamburguesas",
+            4: {"fudo_id": "1004", "nombre": "Hamburguesa de pollo", "precio": 24000, "categoria": "Hamburguesas",
                 "adiciones": ADICIONES_HAMBURGUESA},
-            5: {"nombre": "Hamburguesa vegetariana", "precio": 23000, "categoria": "Hamburguesas",
+            5: {"fudo_id": "1005", "nombre": "Hamburguesa vegetariana", "precio": 23000, "categoria": "Hamburguesas",
                 "adiciones": ADICIONES_HAMBURGUESA},
-            6: {"nombre": "Pizza hawaiana personal", "precio": 24000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
-            7: {"nombre": "Pizza pepperoni personal", "precio": 26000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
-            8: {"nombre": "Pizza mexicana personal", "precio": 27000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
-            9: {"nombre": "Pizza vegetariana personal", "precio": 25000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
-            10: {"nombre": "Pizza familiar de la casa", "precio": 52000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
-            11: {"nombre": "Papas a la francesa", "precio": 8000, "categoria": "Acompañamientos",
+            6: {"fudo_id": "1006", "nombre": "Pizza hawaiana personal", "precio": 24000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            7: {"fudo_id": "1007", "nombre": "Pizza pepperoni personal", "precio": 26000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            8: {"fudo_id": "1008", "nombre": "Pizza mexicana personal", "precio": 27000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            9: {"fudo_id": "1009", "nombre": "Pizza vegetariana personal", "precio": 25000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            10: {"fudo_id": "1010", "nombre": "Pizza familiar de la casa", "precio": 52000, "categoria": "Pizzas", "adiciones": ADICIONES_PIZZA},
+            11: {"fudo_id": "1011", "nombre": "Papas a la francesa", "precio": 8000, "categoria": "Acompañamientos",
                  "adiciones": ADICIONES_PAPAS},
-            12: {"nombre": "Aros de cebolla", "precio": 9000, "categoria": "Acompañamientos", "adiciones": ADICIONES_AROS},
-            13: {"nombre": "Alitas BBQ x 6", "precio": 18000, "categoria": "Acompañamientos",
+            12: {"fudo_id": "1012", "nombre": "Aros de cebolla", "precio": 9000, "categoria": "Acompañamientos", "adiciones": ADICIONES_AROS},
+            13: {"fudo_id": "1013", "nombre": "Alitas BBQ x 6", "precio": 18000, "categoria": "Acompañamientos",
                  "adiciones": ADICIONES_ALITAS},
-            14: {"nombre": "Palitos de queso x 5", "precio": 12000, "categoria": "Acompañamientos",
+            14: {"fudo_id": "1014", "nombre": "Palitos de queso x 5", "precio": 12000, "categoria": "Acompañamientos",
                  "adiciones": ADICIONES_PALITOS},
-            15: {"nombre": "Gaseosa 400 ml", "precio": 4500, "categoria": "Bebidas", "adiciones": ADICIONES_GASEOSA},
-            16: {"nombre": "Limonada de coco", "precio": 9000, "categoria": "Bebidas", "adiciones": ADICIONES_JUGO},
-            17: {"nombre": "Jugo natural en agua", "precio": 7000, "categoria": "Bebidas", "adiciones": ADICIONES_JUGO},
-            18: {"nombre": "Agua sin gas", "precio": 3500, "categoria": "Bebidas", "adiciones": ADICIONES_AGUA},
-            19: {"nombre": "Brownie con helado", "precio": 12000, "categoria": "Postres", "adiciones": ADICIONES_POSTRE},
-            20: {"nombre": "Copa de helado", "precio": 9000, "categoria": "Postres", "adiciones": ADICIONES_POSTRE},
+            15: {"fudo_id": "1015", "nombre": "Gaseosa 400 ml", "precio": 4500, "categoria": "Bebidas", "adiciones": ADICIONES_GASEOSA},
+            16: {"fudo_id": "1016", "nombre": "Limonada de coco", "precio": 9000, "categoria": "Bebidas", "adiciones": ADICIONES_JUGO},
+            17: {"fudo_id": "1017", "nombre": "Jugo natural en agua", "precio": 7000, "categoria": "Bebidas", "adiciones": ADICIONES_JUGO},
+            18: {"fudo_id": "1018", "nombre": "Agua sin gas", "precio": 3500, "categoria": "Bebidas", "adiciones": ADICIONES_AGUA},
+            19: {"fudo_id": "1019", "nombre": "Brownie con helado", "precio": 12000, "categoria": "Postres", "adiciones": ADICIONES_POSTRE},
+            20: {"fudo_id": "1020", "nombre": "Copa de helado", "precio": 9000, "categoria": "Postres", "adiciones": ADICIONES_POSTRE},
         },
         "horario": {d: ("00:00", "00:00") for d in range(7)},  # cierre <= apertura = abierto todo el día
         "zonas": {
@@ -110,6 +110,11 @@ def negocio_demo():
         "sellos_meta": 3,          # en la demo bastan 3 pedidos entregados para el domicilio gratis
         "enlace_resenas": "https://g.page/r/ejemplo-de-tu-restaurante/review",
         "reporte_semanal": True,
+        # Recoger en el local: al saludar, el bot pregunta "¿domicilio o recoger?"
+        "recoger": {"activo": True, "direccion": "Calle 85 #12-34, Chapinero (dirección de ejemplo)",
+                    "tiempo": "20 minutos"},
+        # Fudo SIMULADO: los pedidos pagados "llegan a Fudo" y se ve en el celular del dueño (ver _venta_fudo_demo)
+        "fudo": {"activo": True, "enviar_efectivo": False, "producto_domicilio": "9999"},
         "pagos": {
             "efectivo": True,
             "transferencia": "Nequi 300 000 0000 a nombre de La Esquina (cuenta de ejemplo)",
@@ -159,18 +164,45 @@ def _links_de_pago(texto):
     return re.sub(re.escape(config.CHECKOUT_WOMPI) + r"\S*", a_demo, texto)
 
 
+_ventas_fudo = itertools.count(48201)
+
+
+def _venta_fudo_demo(negocio_id, negocio, pedido):
+    """En vez de llamar a Fudo de verdad, arma la misma venta (así se revisa que todo esté bien) y le muestra al
+    dueño lo que vería en su caja. Para cualquier negocio que no sea el de la demo, usa el Fudo real."""
+    if negocio_id != NEGOCIO:
+        return _originales["crear_venta"](negocio_id, negocio, pedido)
+    operaciones = fudo.armar_venta(negocio, pedido)["atomic:operations"]
+    venta = str(next(_ventas_fudo))
+    productos = [o["data"] for o in operaciones[1:]]
+    lineas = [f"🧾 [FUDO · simulado] Pedido #{pedido['id']} creado en Fudo como venta #{venta}"]
+    lineas += [f"  {d['attributes']['quantity']} x producto {d['relationships']['product']['data']['id']} "
+               f"{plata(d['attributes']['price'])}" + (f"  ({d['attributes']['comment']})" if d['attributes'].get('comment') else "")
+               for d in productos]
+    lineas.append(f"  {operaciones[0]['data']['attributes']['comment']}")
+    _guardar("dueno", "bot", "\n".join(lineas))
+    return venta
+
+
+def _llaves_fudo_demo(negocio):
+    return negocio.get("prefijo_env") == "DEMO" or _originales["llaves_puestas"](negocio)
+
+
 def conectar_buzon():
-    """Hace que todo lo que el bot "manda por WhatsApp" quede en el buzón de la demo."""
+    """Hace que todo lo que el bot "manda por WhatsApp" quede en el buzón de la demo, y que Fudo sea simulado."""
     if not _originales:
         _originales.update(enviar=whatsapp.enviar, reenviar_imagen=whatsapp.reenviar_imagen,
-                           enviar_plantilla=whatsapp.enviar_plantilla)
+                           enviar_plantilla=whatsapp.enviar_plantilla, crear_venta=fudo.crear_venta,
+                           llaves_puestas=fudo.llaves_puestas)
     whatsapp.enviar, whatsapp.reenviar_imagen, whatsapp.enviar_plantilla = _enviar, _reenviar_imagen, _plantilla
+    fudo.crear_venta, fudo.llaves_puestas = _venta_fudo_demo, _llaves_fudo_demo
 
 
 def desconectar_buzon():
-    """Deja WhatsApp como estaba (lo usan las pruebas)."""
-    for nombre, funcion in _originales.items():
-        setattr(whatsapp, nombre, funcion)
+    """Deja WhatsApp y Fudo como estaban (lo usan las pruebas)."""
+    for nombre in ("enviar", "reenviar_imagen", "enviar_plantilla"):
+        setattr(whatsapp, nombre, _originales[nombre])
+    fudo.crear_venta, fudo.llaves_puestas = _originales["crear_venta"], _originales["llaves_puestas"]
 
 
 def reiniciar():
@@ -234,12 +266,25 @@ def _cliente_escribe(texto):
     return False
 
 
+def _texto_recibido(llave):
+    """Un texto que mandó la página de la demo, sin espacios a los lados y recortado al máximo del bot.
+    Si llega otra cosa (un número, una lista, nada de JSON...) responde 400: la culpa es de quien lo mandó.
+    Antes un número aquí rompía el servidor (500), porque .strip() solo existe para textos. Lo encontró Geronimo
+    mandándole datos raros a la demo (pruebas_de_ataque/datos_raros.py)."""
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict):
+        abort(400, "Se esperaba un JSON como {\"texto\": \"hola\"}.")
+    valor = datos.get(llave, "")
+    if not isinstance(valor, str):
+        abort(400, f"\"{llave}\" debe ser un texto.")
+    return valor.strip()[:flujo.MAX_TEXTO]
+
+
 @bp.post("/cliente")
 def cliente():
-    datos = request.get_json(silent=True) or {}
-    texto = datos.get("texto", "").strip()[:flujo.MAX_TEXTO]
+    texto = _texto_recibido("texto")
     # Al tocar una opción de una lista, en el chat se ve su título y al bot le llega su id, como en WhatsApp
-    visible = datos.get("visible", "").strip()[:flujo.MAX_TEXTO] or texto
+    visible = _texto_recibido("visible") or texto
     if texto and _cliente_escribe(visible):
         _guardar("cliente", "bot", flujo.handle_message(NEGOCIO, TEL_CLIENTE, texto))
     return jsonify(ok=True)
@@ -261,7 +306,7 @@ def comprobante():
 
 @bp.post("/dueno")
 def dueno_escribe():
-    texto = (request.get_json(silent=True) or {}).get("texto", "").strip()[:flujo.MAX_TEXTO]
+    texto = _texto_recibido("texto")
     if not texto:
         return jsonify(ok=True)
     _guardar("dueno", "yo", texto)

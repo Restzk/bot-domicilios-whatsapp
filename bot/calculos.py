@@ -52,6 +52,9 @@ def descuento_cupon(sub, cupon):
 
 
 def domicilio(negocio, s):
+    """Costo del domicilio. Si el cliente recoge en el local, es 0."""
+    if s.get("recoger"):
+        return 0
     return negocio["zonas"][s["zona"]]["costo"]
 
 

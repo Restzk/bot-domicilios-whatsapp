@@ -51,6 +51,32 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 - ⚡ Cola en segundo plano: el servidor le responde a Meta al instante y procesa los mensajes de cada
   cliente en orden.
 
+### Recoger en el local y conexión con Fudo
+
+- 🏃 **Recoger en el local** (panel > Negocio): al saludar, el bot pregunta *¿domicilio o recoger?*. Quien recoge no
+  paga domicilio ni tiene pedido mínimo, no se le pide dirección, y si paga en efectivo lo hace en el mostrador. El
+  dueño avisa que está listo con el botón **✅ Listo para recoger** o escribiendo `listo 12`. Los sellos (domicilio
+  gratis) no se gastan en un pedido para recoger.
+- 🧾 **Fudo** (panel > Negocio y Menú): cada pedido **pagado** se crea solo como venta en Fudo, para que los meseros
+  no lo digiten. Cómo es seguro y no pierde pedidos:
+  - Antes de llamar a Fudo, el pedido queda en una **bandeja de salida** en la base (`fudo_envios`): si Fudo está
+    caído o el servidor se reinicia, se reintenta solo (30 s, 1 min, 2 min... hasta 8 veces) y respeta el
+    `Retry-After` cuando Fudo pide esperar.
+  - **Nunca dos veces**: un envío por pedido (lo impone la base). Si la conexión se corta *después* de mandarlo, no
+    se sabe si quedó creado, así que queda **❓ Revisa si está en Fudo** y NO se reintenta solo (duplicaría la
+    venta): el dueño revisa y toca *Reenviar a Fudo* o *Ya está en Fudo*.
+  - Si algo falla (un producto sin código de Fudo, llaves malas), el panel lo marca en rojo y al dueño le llega un
+    WhatsApp. El pedido sigue en el panel y en su WhatsApp como siempre: **Fudo es un extra, nunca un punto de falla**.
+  - Llaves: `<PREFIJO>_FUDO_KEY` y `<PREFIJO>_FUDO_SECRET` en el servidor (Fudo > Administración > Usuarios, Plan
+    Pro). Nunca se guardan en la base ni se ven en el panel; solo viajan por HTTPS.
+  - `python admin.py fudo <negocio>` prueba las llaves y llena los códigos de Fudo del menú por nombre (no crea ventas).
+  - Pagos por link tardíos no se mandan solos (primero se confirma con el cliente): se mandan con **📤 Enviar a Fudo**.
+    El efectivo se manda al confirmarse solo si el dueño lo activa.
+  - ⚠️ **Por confirmar con Fudo antes del primer restaurante:** la documentación pública de Fudo
+    (`https://api.fu.do/v1alpha1/openapi.yml`) explica cómo agregar productos a una venta, pero no cómo abrir una
+    nueva. Se usa la extensión *atomic operations* de JSON:API que la propia documentación menciona, con la ruta
+    configurable en `FUDO_RUTA_OPERACIONES` (por defecto `/operations`). Hay que confirmarlo con soporte@fu.do.
+
 ### Para vender más y que el cliente vuelva
 
 | Función | Cómo se usa | Protección |
@@ -266,6 +292,8 @@ Copia `.env.example` como `.env` y llénalo (en el hosting se ponen como variabl
 | `RESPALDO_HORA` / `ZONA_HORARIA` | desde qué hora se hace la copia diaria (por defecto `4`) y en qué zona horaria (`America/Bogota`) |
 | `TAREAS_AUTOMATICAS` | `1` (por defecto): copia diaria y vencimiento de links en segundo plano. `0` las apaga |
 | `<PREFIJO>_WOMPI_PUBLIC` / `_INTEGRITY` / `_EVENTS` | llaves de Wompi de cada negocio (ej: `DONMARIO_WOMPI_PUBLIC`) |
+| `<PREFIJO>_FUDO_KEY` / `_FUDO_SECRET` | llaves de la API de Fudo de cada negocio (Plan Pro). Sin ellas, Fudo queda apagado |
+| `FUDO_RUTA_OPERACIONES` / `FUDO_URL_API` | ruta para crear ventas (por defecto `/operations`) y dirección de la API (`https://api.fu.do/v1alpha1`) |
 | `DONMARIO_PHONE_ID`, `DONMARIO_DUENO_TEL`, `DONMARIO_PLANTILLA_AVISO`, `DONMARIO_POLITICA_URL` | solo para el negocio de ejemplo: se copian a la base la primera vez que arranca; después se cambian en el panel |
 
 URL de eventos en el panel de Wompi: `https://TU-DOMINIO/webhook-pagos/<id-del-negocio>`

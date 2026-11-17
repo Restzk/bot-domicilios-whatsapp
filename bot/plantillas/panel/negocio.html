@@ -15,6 +15,30 @@
     <p><label>Link a la política de tratamiento de datos (Ley 1581)<br><input type="text" name="politica_datos" value="{{ negocio.politica_datos or '' }}" placeholder="https://..."></label></p>
   </div>
 
+  {% set recoger = negocio.recoger or {} %}
+  <div class="tarjeta">
+    <h2>🏃 Recoger en el local</h2>
+    <p><label><input type="checkbox" name="recoger_activo" {{ "checked" if recoger.activo }}> Ofrecer "recoger en el local" (al saludar, el bot pregunta: ¿domicilio o recoger?)</label></p>
+    <p><label>Dirección del local (la ve el cliente)<br><input type="text" name="recoger_direccion" value="{{ recoger.direccion or '' }}" maxlength="120" placeholder="Calle 10 #5-20, Centro"></label></p>
+    <p><label>Tiempo para tenerlo listo<br><input type="text" name="recoger_tiempo" value="{{ recoger.tiempo or '' }}" maxlength="30" placeholder="20 minutos"></label></p>
+    <p class="suave">Quien recoge no paga domicilio ni tiene pedido mínimo. Cuando esté listo, toca <strong>✅ Listo para recoger</strong> (o escribe <em>listo 12</em>) y el bot le avisa.</p>
+  </div>
+
+  {% set fudo = negocio.fudo or {} %}
+  <div class="tarjeta">
+    <h2>🧾 Fudo (sistema de caja)</h2>
+    {% if fudo_llaves %}
+    <p>✅ Las llaves de Fudo están puestas en el servidor.</p>
+    {% else %}
+    <p class="alerta-fudo">Faltan las llaves de Fudo en el servidor: {{ prefijo }}_FUDO_KEY y {{ prefijo }}_FUDO_SECRET.</p>
+    <p class="suave">Por seguridad las llaves nunca se escriben en este panel: las pone el administrador del bot.</p>
+    {% endif %}
+    <p><label><input type="checkbox" name="fudo_activo" {{ "checked" if fudo.activo }}> Mandar a Fudo cada pedido apenas quede pagado</label></p>
+    <p><label><input type="checkbox" name="fudo_efectivo" {{ "checked" if fudo.enviar_efectivo }}> Mandar también los pedidos en efectivo apenas se confirman (se cobran al entregar)</label></p>
+    <p><label>Código de Fudo del producto "Domicilio" (opcional, para que el costo del domicilio quede en la cuenta)<br><input type="text" name="fudo_domicilio" value="{{ fudo.producto_domicilio or '' }}" inputmode="numeric" maxlength="10" placeholder="Ej: 1234"></label></p>
+    <p class="suave">Cada producto necesita su código de Fudo en <strong>Menú</strong>. Si un pedido no llega a Fudo, el panel lo marca y te avisa por WhatsApp; el pedido nunca se pierde.</p>
+  </div>
+
   <div class="tarjeta">
     <h2>Formas de pago</h2>
     <p><label><input type="checkbox" name="efectivo" {{ "checked" if negocio.pagos.efectivo }}> Efectivo contra entrega</label></p>

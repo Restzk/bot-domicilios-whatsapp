@@ -25,7 +25,7 @@ from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, rend
                    url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import config, db, dueno, flujo, negocios, pagos, textos, whatsapp
+from . import cola, config, db, dueno, flujo, fudo, negocios, pagos, textos, whatsapp
 from .calculos import plata
 
 log = logging.getLogger("domicilios")
@@ -42,6 +42,9 @@ NOMBRE_METODO = {"efectivo": "💵 Efectivo", "transferencia": "🏦 Transferenc
 NOMBRE_ESTADO = {"CONTRA_ENTREGA": "Se cobra al entregar", "PENDIENTE": "⏳ Esperando pago", "APROBADO": "✅ Pagado",
                  "REVISAR": "⚠️ Revisar el pago", "RECHAZADO": "❌ Pago rechazado", "EXPIRADO": "Link vencido"}
 NOMBRE_ENTREGA = {"EN_CAMINO": "🛵 En camino", "ENTREGADO": "✅ Entregado", "CANCELADO": "🚫 Cancelado"}
+NOMBRE_FUDO = {"PENDIENTE": "⏳ Enviando a Fudo…", "ENVIANDO": "⏳ Enviando a Fudo…", "ENVIADO": "✅ En Fudo",
+               "MANUAL": "✅ En Fudo (a mano)", "ERROR": "⚠️ No llegó a Fudo", "DUDOSO": "❓ Revisa si está en Fudo"}
+CODIGO_FUDO = re.compile(r"[0-9]{1,10}")  # los ids de producto de Fudo son solo números
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MAX_CATEGORIA = whatsapp.MAX_TITULO  # para que el nombre se vea completo en la lista para tocar
 MAX_ADICIONES = 8                    # por producto: más opciones confunden en WhatsApp
@@ -169,7 +172,9 @@ def salir():
 
 # ---------------------------------------------------------------- pedidos
 def _datos_pedidos(negocio_id, negocio):
-    return dict(negocio=negocio, pedidos=db.pedidos_por_atender(negocio_id, 50),
+    pedidos = db.pedidos_por_atender(negocio_id, 50)
+    return dict(negocio=negocio, pedidos=pedidos, fudo_activo=fudo.activo(negocio), nombre_fudo=NOMBRE_FUDO,
+                envios_fudo=db.envios_fudo_de(negocio_id, [p["id"] for p in pedidos]),
                 personas=db.pendientes_persona(negocio_id), devoluciones=db.pedidos_por_devolver(negocio_id), pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
                 acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO,
                 nombre_metodo=NOMBRE_METODO, nombre_estado=NOMBRE_ESTADO, nombre_entrega=NOMBRE_ENTREGA)
@@ -210,6 +215,30 @@ def accion_pedido(negocio_id, negocio, pedido_id, accion):
     respuesta, avisos = resultado
     dueno.enviar_avisos(negocio, avisos)
     return _responder(respuesta)
+
+
+@bp.post("/pedidos/<int:pedido_id>/fudo/<accion>")
+@requiere_entrar
+def accion_fudo(negocio_id, negocio, pedido_id, accion):
+    """enviar: un pedido pagado que no se mandó solo (p. ej. un pago tardío ya confirmado con el cliente).
+    reenviar / manual: el dueño decide sobre un envío que falló o quedó dudoso."""
+    pedido = db.obtener_pedido(negocio_id, pedido_id)  # siempre del propio restaurante
+    if pedido is None or accion not in ("enviar", "reenviar", "manual"):
+        abort(404)
+    if not fudo.activo(negocio):
+        return _responder("Fudo no está activo para este restaurante (revisa Negocio > Fudo).")
+    if accion == "enviar":
+        if pedido["estado_pago"] not in db.VENDIDO or pedido["entrega"] == "CANCELADO":
+            return _responder(f"El pedido #{pedido_id} no está pagado: no se manda a Fudo.")
+        if not fudo.programar_envio(negocio_id, pedido_id) or db.envio_fudo(negocio_id, pedido_id) is None:
+            return _responder("No se pudo mandar a Fudo.")
+        return _responder(f"📤 Pedido #{pedido_id} enviado a Fudo.")
+    if not db.decidir_envio_fudo(negocio_id, pedido_id, accion):
+        return _responder(f"El pedido #{pedido_id} no tiene un envío a Fudo con problema.")
+    if accion == "reenviar":  # ya quedó PENDIENTE en la bandeja: se manda ya mismo, en segundo plano
+        cola.encolar(f"fudo:{negocio_id}", fudo.procesar_pendientes, negocio_id)
+        return _responder(f"📤 Reenviando el pedido #{pedido_id} a Fudo.")
+    return _responder(f"✅ Anotado: el pedido #{pedido_id} ya está en Fudo.")
 
 
 @bp.post("/personas/<int:peticion_id>/atendida")
@@ -263,13 +292,18 @@ def _leer_producto(form, sufijo):
     precio = _entero(form.get(f"precio_{sufijo}"), 0, 10_000_000)
     categoria = " ".join((form.get(f"categoria_{sufijo}") or "").split())
     adiciones = _leer_adiciones(form.get(f"adiciones_{sufijo}"))
+    codigo_fudo = (form.get(f"fudo_{sufijo}") or "").strip()
     if nombre is None or precio is None or len(categoria) > MAX_CATEGORIA or adiciones is None:
+        return None
+    if codigo_fudo and not CODIGO_FUDO.fullmatch(codigo_fudo):
         return None
     producto = {"nombre": nombre, "precio": precio}
     if categoria:
         producto["categoria"] = categoria
     if adiciones:
         producto["adiciones"] = adiciones
+    if codigo_fudo:
+        producto["fudo_id"] = codigo_fudo
     return producto
 
 
@@ -288,7 +322,8 @@ def menu(negocio_id, negocio):
             producto = _leer_producto(request.form, f"{num}")
             if producto is None:
                 errores.append(f"Producto {num}: revisa el nombre, el precio, la categoría (máximo {MAX_CATEGORIA} letras) "
-                               f"y las adiciones (máximo {MAX_ADICIONES}, ej: Tocineta 3000, Sin cebolla).")
+                               f"las adiciones (máximo {MAX_ADICIONES}, ej: Tocineta 3000, Sin cebolla) "
+                               "y el código de Fudo (solo números).")
                 continue
             nuevo["menu"][num] = producto
             agotados[num] = bool(request.form.get(f"agotado_{num}"))
@@ -337,7 +372,8 @@ def datos_negocio(negocio_id, negocio):
                 db.bloquear_dueno(negocio_id)  # el número nuevo también tiene que poner el PIN
             flash("✅ Datos guardados.")
         return redirect(url_for("panel.datos_negocio"))
-    return render_template("panel/negocio.html", negocio=negocio, dias=config.DIAS, config_tiempo=config.TIEMPO_ENTREGA)
+    return render_template("panel/negocio.html", negocio=negocio, dias=config.DIAS, config_tiempo=config.TIEMPO_ENTREGA,
+                           fudo_llaves=fudo.llaves_puestas(negocio), prefijo=negocio.get("prefijo_env", ""))
 
 
 def _leer_formulario_negocio(negocio, form):
@@ -366,6 +402,23 @@ def _leer_formulario_negocio(negocio, form):
     if politica and not re.fullmatch(r"https://[^\s<>\"]{4,300}", politica):
         errores.append("El link de la política de datos debe empezar por https://")
     nuevo["politica_datos"] = politica or None
+
+    # Recoger en el local
+    direccion_local = _texto(form.get("recoger_direccion"), 120)
+    recoger = {"activo": bool(form.get("recoger_activo")), "direccion": direccion_local,
+               "tiempo": _texto(form.get("recoger_tiempo"), 30)}
+    if direccion_local and flujo.ENLACE.search(direccion_local):
+        errores.append("La dirección del local no puede tener enlaces.")
+    if recoger["activo"] and not direccion_local:
+        errores.append("Para ofrecer 'recoger en el local' escribe la dirección del local.")
+    nuevo["recoger"] = recoger
+
+    # Fudo (las llaves NO van aquí: se ponen en el servidor)
+    domicilio_fudo = (form.get("fudo_domicilio") or "").strip()
+    if domicilio_fudo and not CODIGO_FUDO.fullmatch(domicilio_fudo):
+        errores.append("El código de Fudo del domicilio debe tener solo números.")
+    nuevo["fudo"] = {"activo": bool(form.get("fudo_activo")), "enviar_efectivo": bool(form.get("fudo_efectivo")),
+                     "producto_domicilio": domicilio_fudo or None}
 
     # Pagos
     nuevo["pagos"]["efectivo"] = bool(form.get("efectivo"))

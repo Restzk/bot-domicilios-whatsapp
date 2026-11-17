@@ -1,6 +1,7 @@
 """
 TAREAS: trabajo que el bot hace solo, sin que nadie escriba, mientras el servidor está prendido.
-  - Cada CADA_CUANTO minutos: marca como vencidos los links de pago que ya expiraron.
+  - Cada CADA_CUANTO segundos: marca como vencidos los links de pago que ya expiraron, y reintenta los pedidos que
+    no pudieron llegar a Fudo (o avisa de los que se quedaron a medio camino).
   - Una vez al día, desde la HORA_RESPALDO (hora de Colombia): copia de seguridad de la base.
   - Cada vuelta: recordarle al dueño los pedidos programados que empiezan pronto.
   - Los lunes desde las HORA_REPORTE: el reporte semanal de ventas a cada dueño.
@@ -17,10 +18,10 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import config, db, dueno, notificaciones, pagos, respaldos
+from . import config, db, dueno, fudo, notificaciones, pagos, respaldos
 
 log = logging.getLogger("domicilios")
-CADA_CUANTO = 10 * 60          # segundos entre vueltas
+CADA_CUANTO = 60               # segundos entre vueltas (los reintentos de Fudo no deben esperar mucho)
 RECORDAR_ANTES = 40            # minutos antes de un pedido programado se le recuerda al dueño
 HORA_REPORTE = 8               # el reporte semanal sale los lunes desde las 8 a. m.
 DIAS_SIN_RESPALDO = 2          # más que esto sin copia de seguridad = /salud responde error
@@ -55,7 +56,7 @@ def una_vuelta(ahora=None):
     """Lo que se hace en cada vuelta. Devuelve la ruta del respaldo si le tocó hacerlo hoy, o None."""
     ahora = ahora or _ahora()
     pagos.expirar_pedidos_vencidos()
-    for tarea in (recordar_programados, lambda: reportes_semanales(ahora)):
+    for tarea in (recordar_programados, lambda: reportes_semanales(ahora), fudo.revisar_bandeja):
         try:  # si una falla, las demás (y el respaldo) siguen
             tarea()
         except Exception:

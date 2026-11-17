@@ -7,13 +7,14 @@
   <p class="suave">El número es el que escribe el cliente para pedir. Los cambios se ven de inmediato en WhatsApp.</p>
   <p class="suave">Con más de 10 productos y al menos 2 categorías, el cliente elige primero la categoría (por ejemplo, Pizzas o Bebidas). Con menos, los ve todos juntos.</p>
   <p class="suave"><strong>Adiciones:</strong> lo que el cliente le puede agregar al producto, separado por comas y con su precio. Sin precio es gratis, y sirve para opciones: <em>Tocineta 3000, Queso extra 2500, Sin cebolla</em>. Máximo 8.</p>
+  <p class="suave"><strong>Código Fudo:</strong> el número del producto en Fudo, para que los pedidos pagados lleguen solos a tu caja. El administrador puede llenarlos de una vez con <em>python admin.py fudo</em>.</p>
   <datalist id="categorias">
     {% for categoria in negocio.menu.values()|map(attribute="categoria", default="")|unique %}
     {% if categoria %}<option value="{{ categoria }}">{% endif %}
     {% endfor %}
   </datalist>
   <table class="responsiva">
-    <thead><tr><th>#</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Adiciones</th><th>Agotado</th><th>Borrar</th></tr></thead>
+    <thead><tr><th>#</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Adiciones</th><th>Código Fudo</th><th>Agotado</th><th>Borrar</th></tr></thead>
     {% for num, item in negocio.menu.items() %}
     <tr>
       <td><strong>{{ num }}</strong></td>
@@ -21,6 +22,7 @@
       <td><input type="text" name="categoria_{{ num }}" value="{{ item.categoria or '' }}" maxlength="24" list="categorias" placeholder="Opcional" aria-label="Categoría del producto {{ num }}"></td>
       <td><input type="text" name="precio_{{ num }}" value="{{ item.precio }}" inputmode="numeric" required></td>
       <td><input type="text" name="adiciones_{{ num }}" value="{% for a in item.adiciones or [] %}{{ a.nombre }}{% if a.precio %} {{ a.precio }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}" maxlength="400" placeholder="Opcional" aria-label="Adiciones del producto {{ num }}"></td>
+      <td><input type="text" name="fudo_{{ num }}" value="{{ item.fudo_id or '' }}" inputmode="numeric" maxlength="10" placeholder="Opcional" aria-label="Código de Fudo del producto {{ num }}"></td>
       <td><label><input type="checkbox" name="agotado_{{ num }}" {{ "checked" if num in agotados }}> agotado</label></td>
       <td><label><input type="checkbox" name="borrar_{{ num }}"> borrar</label></td>
     </tr>
@@ -31,6 +33,7 @@
       <td><input type="text" name="categoria_nuevo" placeholder="Categoría (opcional)" maxlength="24" list="categorias"></td>
       <td><input type="text" name="precio_nuevo" placeholder="Precio" inputmode="numeric"></td>
       <td><input type="text" name="adiciones_nuevo" placeholder="Adiciones (opcional)" maxlength="400"></td>
+      <td><input type="text" name="fudo_nuevo" placeholder="Código Fudo" inputmode="numeric" maxlength="10"></td>
       <td colspan="2"></td>
     </tr>
   </table>
