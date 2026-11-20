@@ -1,6 +1,7 @@
 """CÁLCULOS: funciones pequeñas de dinero y carrito, sin base de datos ni mensajes.
 Los precios SIEMPRE salen del menú actual del negocio: la sesión del cliente solo guarda números de producto,
 cantidades e índices de adiciones, nunca precios. Así nadie puede "traer" un precio viejo o inventado."""
+import math
 import re
 
 MAX_DESCUENTO_PORCENTAJE = 50  # un cupón nunca descuenta más de la mitad de los productos
@@ -51,11 +52,55 @@ def descuento_cupon(sub, cupon):
     return max(0, min(int(cupon["valor"]), sub))
 
 
+FACTOR_CALLES = 1.3   # la distancia en línea recta se multiplica por esto para parecerse a la de ir por las calles
+POR_GPS = "gps"       # s["zona"] cuando el domicilio se cobra por distancia (la ubicación que mandó el cliente)
+
+
+def leer_ubicacion(texto):
+    """"4.653300,-74.083600" -> (4.6533, -74.0836), o None si no son coordenadas válidas."""
+    try:
+        lat, lon = (float(x) for x in str(texto).split(","))
+    except (TypeError, ValueError):
+        return None
+    return (lat, lon) if -90 <= lat <= 90 and -180 <= lon <= 180 else None
+
+
+def distancia_km(desde, hasta):
+    """Kilómetros aproximados por calle entre dos puntos (lat, lon): la distancia en línea recta sobre la Tierra
+    (fórmula del haversine) por FACTOR_CALLES, redondeada a una décima."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (*desde, *hasta))
+    a = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return round(2 * 6371 * math.asin(math.sqrt(a)) * FACTOR_CALLES, 1)
+
+
+def usa_gps(negocio):
+    """¿El restaurante cobra el domicilio por distancia? (tiene su ubicación y al menos un precio por km)"""
+    return bool(leer_ubicacion(negocio.get("ubicacion_local")) and negocio.get("tarifas_km"))
+
+
+def tramo_km(negocio, km):
+    """El precio que toca para esa distancia: el primer tramo cuyo "hasta" alcance. None si queda más lejos que el
+    último tramo (no hay cobertura)."""
+    for i, t in enumerate(sorted(negocio.get("tarifas_km") or [], key=lambda t: t["hasta"])):
+        if km <= t["hasta"]:
+            return {**t, "indice": i, "nombre": f"A {km:.1f} km".replace(".", ",")}
+    return None
+
+
+def zona_de(negocio, s):
+    """La zona elegida, igual para barrio o para GPS: {"nombre", "costo", "minimo"}. None si ya no existe
+    (el dueño la borró o cambió los precios por km y esa distancia quedó sin cobertura)."""
+    if s.get("zona") == POR_GPS:
+        return tramo_km(negocio, s.get("km", 0)) if usa_gps(negocio) else None
+    return negocio["zonas"].get(s.get("zona"))
+
+
 def domicilio(negocio, s):
-    """Costo del domicilio. Si el cliente recoge en el local, es 0."""
+    """Costo del domicilio. Si el cliente recoge en el local, es 0. El precio sale SIEMPRE de la tabla actual del
+    dueño (por barrio o por km), nunca de algo que haya mandado el cliente."""
     if s.get("recoger"):
         return 0
-    return negocio["zonas"][s["zona"]]["costo"]
+    return zona_de(negocio, s)["costo"]
 
 
 def descuento(negocio, s):

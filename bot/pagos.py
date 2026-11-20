@@ -28,8 +28,8 @@ def minutos_expira(negocio):
 
 
 def metodos_pago(negocio):
-    """Métodos activos, en orden fijo: ['efectivo', 'transferencia', 'link']"""
-    activos = [m for m in ("efectivo", "transferencia") if negocio["pagos"].get(m)]
+    """Métodos activos, en orden fijo: ['efectivo', 'tarjeta_entrega', 'qr_entrega', 'transferencia', 'link']"""
+    activos = [m for m in ("efectivo", "tarjeta_entrega", "qr_entrega", "transferencia") if negocio["pagos"].get(m)]
     return activos + (["link"] if link_configurado(negocio) else [])
 
 

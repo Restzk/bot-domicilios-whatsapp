@@ -42,6 +42,9 @@
   <div class="tarjeta">
     <h2>Formas de pago</h2>
     <p><label><input type="checkbox" name="efectivo" {{ "checked" if negocio.pagos.efectivo }}> Efectivo contra entrega</label></p>
+    <p><label><input type="checkbox" name="tarjeta_entrega" {{ "checked" if negocio.pagos.tarjeta_entrega }}> Tarjeta al recibir (el domiciliario lleva el datáfono)</label></p>
+    <p><label><input type="checkbox" name="qr_entrega" {{ "checked" if negocio.pagos.qr_entrega }}> QR o llave Bre-B al recibir</label></p>
+    <p class="suave">Con tarjeta o QR al recibir no hay comisión en línea: se cobra en la puerta (o en la caja, si lo recoge). El bot nunca pide datos de tarjeta. Con QR, entrega el pedido solo cuando el pago aparezca en la app del banco del restaurante.</p>
     <p><label>Transferencia (déjalo vacío para no ofrecerla)<br><input type="text" name="transferencia" value="{{ negocio.pagos.transferencia or '' }}" maxlength="200" placeholder="Nequi 300 ... a nombre de ..."></label></p>
     <p><label>Minutos que dura el link de pago de Wompi<br><input type="number" name="minutos_expira" value="{{ (negocio.pagos.link or {}).minutos_expira or 30 }}" min="5" max="120"></label></p>
     <p class="suave">El link de Wompi se activa cuando sus llaves están configuradas en el servidor.</p>
@@ -63,24 +66,52 @@
   </div>
 
   <div class="tarjeta">
-    <h2>Zonas de entrega</h2>
+    <h2>Zonas de entrega (por barrio)</h2>
+    <p class="suave">El horario de entrega es opcional: si lo llenas, a esa zona solo se envía en ese rango (ej: 11:00 a 21:00). Vacío = a toda hora en que el local esté abierto. Para cerrar una zona por un rato, usa la pantalla de <strong>Pedidos</strong> o escribe <em>cerrar zona 3</em>.</p>
     <table class="responsiva">
-      <thead><tr><th>Zona</th><th>Domicilio</th><th>Pedido mínimo</th><th>Borrar</th></tr></thead>
+      <thead><tr><th>#</th><th>Zona</th><th>Domicilio</th><th>Pedido mínimo</th><th>Entrega desde</th><th>Hasta</th><th>Borrar</th></tr></thead>
       {% for num, z in negocio.zonas.items() %}
       <tr>
+        <td><strong>{{ num }}</strong></td>
         <td><input type="text" name="zona_nombre_{{ num }}" value="{{ z.nombre }}" maxlength="40" required></td>
         <td><input type="text" name="zona_costo_{{ num }}" value="{{ z.costo }}" inputmode="numeric" required></td>
         <td><input type="text" name="zona_minimo_{{ num }}" value="{{ z.minimo }}" inputmode="numeric" required></td>
+        <td><input type="time" name="zona_desde_{{ num }}" value="{{ z.horario[0] if z.horario else '' }}" aria-label="Entrega desde, zona {{ num }}"></td>
+        <td><input type="time" name="zona_hasta_{{ num }}" value="{{ z.horario[1] if z.horario else '' }}" aria-label="Entrega hasta, zona {{ num }}"></td>
         <td><label><input type="checkbox" name="zona_borrar_{{ num }}"> borrar</label></td>
       </tr>
       {% endfor %}
       <tr>
+        <td>+</td>
         <td><input type="text" name="zona_nombre_nueva" placeholder="Zona nueva (opcional)" maxlength="40"></td>
         <td><input type="text" name="zona_costo_nueva" placeholder="Costo" inputmode="numeric"></td>
         <td><input type="text" name="zona_minimo_nueva" placeholder="Mínimo" inputmode="numeric"></td>
+        <td><input type="time" name="zona_desde_nueva" aria-label="Entrega desde, zona nueva"></td>
+        <td><input type="time" name="zona_hasta_nueva" aria-label="Entrega hasta, zona nueva"></td>
         <td></td>
       </tr>
     </table>
+  </div>
+
+  <div class="tarjeta">
+    <h2>🛰️ Domicilio por distancia (opcional)</h2>
+    <p class="suave">Si lo llenas, el bot le pide al cliente su <strong>ubicación de WhatsApp</strong> y cobra según qué tan lejos está del local. Quien no la mande, elige su barrio como siempre. La distancia se calcula en línea recta y se le suma un 30 % para parecerse al recorrido por las calles.</p>
+    <p><label>Ubicación del local (en Google Maps: clic derecho sobre el local y copia los números)<br>
+      <input type="text" name="ubicacion_local" value="{{ (negocio.ubicacion_local or '').replace(',', ', ') }}" placeholder="4.6533, -74.0836"></label></p>
+    {% set tarifas = negocio.tarifas_km or [] %}
+    <table class="responsiva">
+      <thead><tr><th>Hasta (km)</th><th>Domicilio</th><th>Pedido mínimo</th><th>Entrega desde</th><th>Hasta</th></tr></thead>
+      {% for i in range(1, 7) %}{% set t = tarifas[i - 1] if tarifas|length >= i else {} %}
+      <tr>
+        <td><input type="text" name="tarifa_km_{{ i }}" value="{{ t.hasta or '' }}" inputmode="decimal" placeholder="{{ i * 2 }}" aria-label="Hasta cuántos km, fila {{ i }}"></td>
+        <td><input type="text" name="tarifa_costo_{{ i }}" value="{{ t.costo if t.costo is defined else '' }}" inputmode="numeric" placeholder="Costo" aria-label="Costo, fila {{ i }}"></td>
+        <td><input type="text" name="tarifa_minimo_{{ i }}" value="{{ t.minimo if t.minimo is defined else '' }}" inputmode="numeric" placeholder="0" aria-label="Pedido mínimo, fila {{ i }}"></td>
+        <td><input type="time" name="tarifa_desde_{{ i }}" value="{{ t.horario[0] if t.horario else '' }}" aria-label="Entrega desde, fila {{ i }}"></td>
+        <td><input type="time" name="tarifa_hasta_{{ i }}" value="{{ t.horario[1] if t.horario else '' }}" aria-label="Entrega hasta, fila {{ i }}"></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p class="suave">Ejemplo: hasta 2 km $3.000, hasta 4 km $5.000, hasta 6 km $7.000. Más lejos que la última fila, el bot responde que no llega y ofrece recoger. Con horario, ese rango solo se entrega a esas horas (ej: más de 4 km solo hasta las 21:00).</p>
   </div>
 
   <p><button class="principal">Guardar cambios</button></p>

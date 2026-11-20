@@ -6,6 +6,32 @@
   </form>
 </div>
 
+<div class="tarjeta no-imprimir">
+  <h2>📍 Zonas de entrega ahora</h2>
+  <table class="responsiva">
+    {% for z in estado_zonas.zonas %}
+    <tr>
+      <td><strong>{{ z.num }}. {{ z.nombre }}</strong><br><span class="{{ 'suave' if z.abierta else 'alerta-fudo' }}">{{ "✅ Abierta" if z.abierta else "🚫 " ~ z.motivo }}</span></td>
+      <td><div class="fila">
+        {% if z.cerrada_a_mano %}
+        <form method="post" action="{{ url_for('panel.abrir_zona', que=z.num) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="principal">Abrir</button></form>
+        {% else %}
+        <form method="post" action="{{ url_for('panel.cerrar_zona', num=z.num) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="duracion" value="1h"><button class="peligro">Cerrar 1 hora</button></form>
+        <form method="post" action="{{ url_for('panel.cerrar_zona', num=z.num) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="peligro">Cerrar</button></form>
+        {% endif %}
+      </div></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if estado_zonas.limite %}
+  <div class="fila" style="justify-content:space-between;align-items:center;margin-top:8px">
+    <span class="alerta-fudo">📏 Solo se envía hasta {{ estado_zonas.limite.valor }} km{% if estado_zonas.limite.hasta %} (hasta las {{ hora_local(negocio, estado_zonas.limite.hasta) }}){% endif %}</span>
+    <form method="post" action="{{ url_for('panel.abrir_zona', que='limite') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Quitar límite</button></form>
+  </div>
+  {% endif %}
+  <p class="suave">Para cerrar hasta una hora exacta, escríbele al bot: <em>cerrar zona 3 hasta 22:00</em>{% if estado_zonas.gps %} o <em>limite 4 km hasta 23:00</em>{% endif %}. El horario fijo de cada zona se pone en <strong>Negocio</strong>.</p>
+</div>
+
 {% if devoluciones %}
 <div class="tarjeta no-imprimir">
   <h2>💸 Plata por devolver</h2>

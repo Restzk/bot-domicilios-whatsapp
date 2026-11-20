@@ -12,7 +12,7 @@ import json
 import os
 
 from . import config, whatsapp
-from .calculos import domicilio, items_del_carrito, plata, total
+from .calculos import domicilio, items_del_carrito, plata, total, tramo_km, usa_gps, zona_de
 from .textos import RECOGE, hora_local, link_mapa, texto_cambio, texto_item
 
 
@@ -44,7 +44,24 @@ def _avisar(negocio, texto, imagen=None, resumen=None):
                                   negocio.get("plantilla_idioma", "es"), [resumen or texto.splitlines()[0]])
 
 
-def _lineas_pedido(nombre, telefono, zona, direccion, ubicacion, notas, items, negocio=None, para=None):
+def _alerta_distancia(negocio, km, zona):
+    """Si eligió un barrio pero su ubicación queda donde el domicilio cuesta MÁS, se le avisa al dueño: puede ser un
+    error o alguien eligiendo un barrio más barato. Nadie se bloquea: el domiciliario confirma y cobra la diferencia."""
+    if km is None or not usa_gps(negocio):
+        return None
+    barrio = next((z for z in negocio["zonas"].values() if z["nombre"] == zona), None)
+    tramo = tramo_km(negocio, km)
+    if barrio is None:
+        return None
+    if tramo is None:
+        return f"  ⚠️ OJO: eligió {zona}, pero su ubicación queda a {km} km, fuera de cobertura. Confirma la dirección."
+    if tramo["costo"] > barrio["costo"]:
+        return (f"  ⚠️ OJO: eligió {zona} ({plata(barrio['costo'])}), pero su ubicación queda a {km} km "
+                f"(por distancia serían {plata(tramo['costo'])}). Confirma la dirección.")
+    return None
+
+
+def _lineas_pedido(nombre, telefono, zona, direccion, ubicacion, notas, items, negocio=None, para=None, km=None):
     """El cuerpo común de los avisos de pedido: cliente, entrega y productos.
     items: [{"nombre": ..., "cantidad": ..., "extras": [...]}], igual que se guarda en la base."""
     lineas = []
@@ -52,7 +69,11 @@ def _lineas_pedido(nombre, telefono, zona, direccion, ubicacion, notas, items, n
         lineas.append(f"  ⏰ PROGRAMADO para {hora_local(negocio, para)} (no es para ya)")
     lineas += [f"  cliente: {nombre}  tel: {telefono}", f"  entrega: {zona}, {direccion}"]
     if ubicacion:
-        lineas.append(f"  mapa: {link_mapa(ubicacion)}")
+        distancia = f" ({str(km).replace('.', ',')} km del local)" if km is not None else ""
+        lineas.append(f"  mapa: {link_mapa(ubicacion)}{distancia}")
+    alerta = _alerta_distancia(negocio, km, zona) if negocio else None
+    if alerta:
+        lineas.append(alerta)
     if notas:
         lineas.append(f"  📝 NOTA: {notas}")
     return lineas + [f"  {texto_item(it)}" for it in items]
@@ -75,13 +96,19 @@ def nuevo_pedido(negocio, telefono, s):
     valor = plata(total(negocio, s))
     if s["pago"] == "efectivo":
         pago = f"COBRAR AL RECOGER {valor}" if recoge else f"COBRAR AL ENTREGAR {valor}{texto_cambio(negocio, s)}"
+    elif s["pago"] == "tarjeta_entrega":
+        pago = (f"💳 COBRAR {valor} CON TARJETA EN LA CAJA" if recoge
+                else f"💳 LLEVAR DATÁFONO: cobrar {valor} con tarjeta al entregar")
+    elif s["pago"] == "qr_entrega":
+        pago = (f"📱 COBRAR {valor} CON QR O BRE-B" + ("" if recoge else " AL ENTREGAR (llevar el QR)")
+                + ". Entrega solo cuando el pago aparezca en la app del banco del restaurante: un pantallazo no vale")
     else:
         pago = f"{config.NOMBRE_PAGO[s['pago']]} {valor}  (PENDIENTE: no despachar hasta ver el pago)"
     lineas = [f"{'🏃' if recoge else '🛵'} [NUEVO PEDIDO #{s['pedido_id']}{' PARA RECOGER' if recoge else ''}] "
               f"{negocio['nombre']}"]
-    zona, direccion = (RECOGE, "en el local") if recoge else (negocio["zonas"][s["zona"]]["nombre"], s["direccion"])
-    lineas += _lineas_pedido(s["nombre"], telefono, zona, direccion,
-                             s.get("ubicacion"), s.get("notas"), items_del_carrito(negocio, s), negocio, s.get("para"))
+    zona, direccion = (RECOGE, "en el local") if recoge else (zona_de(negocio, s)["nombre"], s["direccion"])
+    lineas += _lineas_pedido(s["nombre"], telefono, zona, direccion, s.get("ubicacion"), s.get("notas"),
+                             items_del_carrito(negocio, s), negocio, s.get("para"), s.get("km"))
     sin_descuento = sum(it["precio"] * it["cantidad"] for it in items_del_carrito(negocio, s)) + domicilio(negocio, s)
     descuento = _linea_descuento(sin_descuento - total(negocio, s), (s.get("cupon") or {}).get("codigo"),
                                  s.get("premio_sellos"))
@@ -103,7 +130,8 @@ def pedido_pagado(negocio, pedido, tardio=False):
         lineas.append("  OJO: el pago llegó con el pedido vencido, rechazado o cancelado. "
                       "Confirma con el cliente antes de despachar.")
     lineas += _lineas_pedido(pedido["nombre"], pedido["telefono"], pedido["zona"], pedido["direccion"],
-                             pedido["ubicacion"], pedido["notas"], json.loads(pedido["items"]), negocio, pedido["para"])
+                             pedido["ubicacion"], pedido["notas"], json.loads(pedido["items"]), negocio, pedido["para"],
+                             pedido["km"])
     descuento = _linea_descuento(pedido["descuento"], pedido["cupon"], pedido["premio_sellos"])
     if descuento:
         lineas.append(descuento)

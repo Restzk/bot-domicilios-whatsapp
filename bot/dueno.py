@@ -29,14 +29,18 @@ from zoneinfo import ZoneInfo
 
 from werkzeug.security import check_password_hash
 
-from . import cola, config, db, fudo, horario, notificaciones, pagos, textos, whatsapp
-from .calculos import plata
+from . import cola, config, db, fudo, horario, notificaciones, pagos, textos, whatsapp, zonas
+from .calculos import plata, usa_gps
 
 PIN = re.compile(r"pin ([0-9]{6,8})")
 HORAS_DESBLOQUEO = 12
 INTENTOS_MAX_PIN = 5          # en VENTANA_PIN: 6 dígitos y 5 intentos cada 15 minutos hacen inviable adivinarlo
 VENTANA_PIN = 15 * 60
-COMANDOS_SIMPLES = ("ayuda", "comandos", "pedidos", "menu", "pausa", "reanudar", "reporte")
+COMANDOS_SIMPLES = ("ayuda", "comandos", "pedidos", "menu", "pausa", "reanudar", "reporte", "zonas", "quitar limite")
+HASTA = r"(?: hasta (?:las )?([0-9]{1,2}(?:[:.][0-9]{2})? *(?:am|pm|a\.? ?m\.?|p\.? ?m\.?)?))?"
+CERRAR_ZONA = re.compile(r"cerrar zona ([0-9]{1,3})" + HASTA)
+ABRIR_ZONA = re.compile(r"abrir zona ([0-9]{1,3})")
+LIMITE_KM = re.compile(r"limite ([0-9]{1,2}(?:[.,][0-9])?) ?km" + HASTA)
 RESUMEN = re.compile(r"resumen(?: (hoy|semana|mes))?")
 ACCION = re.compile(r"(pagado|rechazar|salio|listo|entregado|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})")
 
@@ -53,6 +57,10 @@ AYUDA = ("🔧 *Comandos del dueño*\n"
          "*resumen* - ventas de hoy (o *resumen semana*, *resumen mes*)\n"
          "*reporte* - tu reporte de la semana (llega solo cada lunes)\n"
          "*pausa* / *reanudar* - dejar de tomar pedidos / volver a tomarlos\n"
+         "*zonas* - ver qué zonas reciben domicilios ahora\n"
+         "*cerrar zona 3* / *abrir zona 3* - dejar de enviar a la zona 3 / volver a enviar\n"
+         "*cerrar zona 3 hasta 22:00* - se vuelve a abrir sola a esa hora\n"
+         "*limite 4 km* (o *limite 4 km hasta 23:00*) / *quitar limite* - no enviar más lejos de 4 km\n"
          "Cualquier otro mensaje lo trato como si fueras un cliente (sirve para probar el bot).")
 
 ICONO = {"CONTRA_ENTREGA": "💵", "PENDIENTE": "⏳", "APROBADO": "✅", "REVISAR": "⚠️"}
@@ -101,13 +109,15 @@ def desbloquear(negocio_id, texto):
 
 
 def _normalizar(texto):
-    return " ".join(texto.lower().split()).replace("salió", "salio").replace("menú", "menu")
+    return (" ".join(texto.lower().split()).replace("salió", "salio").replace("menú", "menu")
+            .replace("límite", "limite"))
 
 
 def es_comando(texto):
     """True si manejar() lo trataría como comando. Sirve para pedir el PIN ANTES de ejecutar nada."""
     t = _normalizar(texto)
-    return t in COMANDOS_SIMPLES or bool(RESUMEN.fullmatch(t) or ACCION.fullmatch(t))
+    return t in COMANDOS_SIMPLES or bool(RESUMEN.fullmatch(t) or ACCION.fullmatch(t) or CERRAR_ZONA.fullmatch(t)
+                                         or ABRIR_ZONA.fullmatch(t) or LIMITE_KM.fullmatch(t))
 
 
 def manejar(negocio_id, negocio, texto, ahora=None):
@@ -128,6 +138,9 @@ def manejar(negocio_id, negocio, texto, ahora=None):
     if t == "reporte":
         pagos.expirar_pedidos_vencidos()
         return reporte_semanal(negocio_id, negocio, ahora), []
+    respuesta = _comando_de_zonas(negocio_id, negocio, t, ahora)
+    if respuesta:
+        return respuesta, []
     if t == "pausa":
         db.pausar(negocio_id, True)
         return "⏸️ Listo: no tomo pedidos nuevos. Los que ya están en curso siguen. Escribe *reanudar* para volver.", []
@@ -152,6 +165,74 @@ def manejar(negocio_id, negocio, texto, ahora=None):
     if accion == "devuelto":
         return _devuelto(negocio_id, pedido)
     return _decidir_pago(negocio_id, negocio, pedido, accion == "pagado")
+
+
+def _hasta(texto, negocio, ahora):
+    """(hasta_utc, None) o (None, error). Sin texto: sin hora de fin (None, None)."""
+    if not texto:
+        return None, None
+    hasta = zonas.proxima_hora(texto, ahora or horario.ahora_en(negocio))
+    return (hasta, None) if hasta else (None, "No entendí la hora. Escríbela así: *22:00* o *10 pm*.")
+
+
+def _comando_de_zonas(negocio_id, negocio, t, ahora=None):
+    """cerrar zona / abrir zona / limite km / quitar limite / zonas. None si no es uno de esos."""
+    if t == "zonas":
+        return estado_zonas(negocio_id, negocio, ahora)
+    m = CERRAR_ZONA.fullmatch(t)
+    if m:
+        num = int(m.group(1))
+        if num not in negocio["zonas"]:
+            return f"No hay zona {num}. Escribe *zonas* para ver los números."
+        hasta, error = _hasta(m.group(2), negocio, ahora)
+        if error:
+            return error
+        db.cerrar(negocio_id, f"zona:{num}", hasta_utc=hasta)
+        cuando = f" hasta las {textos.hora_local(negocio, hasta)}" if hasta else ". Escribe *abrir zona " + str(num) + "* para volver"
+        return f"🚫 Listo: no envío a *{negocio['zonas'][num]['nombre']}*{cuando}."
+    m = ABRIR_ZONA.fullmatch(t)
+    if m:
+        num = int(m.group(1))
+        if num not in negocio["zonas"]:
+            return f"No hay zona {num}. Escribe *zonas* para ver los números."
+        db.abrir(negocio_id, f"zona:{num}")
+        return f"✅ Listo: vuelvo a enviar a *{negocio['zonas'][num]['nombre']}* (según su horario)."
+    m = LIMITE_KM.fullmatch(t)
+    if m:
+        km = float(m.group(1).replace(",", "."))
+        if not 0.5 <= km <= 50:
+            return "El límite debe estar entre 0,5 y 50 km."
+        hasta, error = _hasta(m.group(2), negocio, ahora)
+        if error:
+            return error
+        db.cerrar(negocio_id, "limite_km", valor=km, hasta_utc=hasta)
+        cuando = f" hasta las {textos.hora_local(negocio, hasta)}" if hasta else ". Escribe *quitar limite* para volver"
+        aviso = "" if usa_gps(negocio) else ("\n(Ojo: solo aplica a quien manda su ubicación, y todavía no tienes "
+                                              "precios por km en el panel.)")
+        return f"📏 Listo: solo envío hasta *{zonas.km_texto(km)}* del local{cuando}.{aviso}"
+    if t == "quitar limite":
+        db.abrir(negocio_id, "limite_km")
+        return "✅ Listo: ya no hay límite de distancia (aparte de tus precios por km)."
+    return None
+
+
+def estado_zonas(negocio_id, negocio, ahora=None):
+    """Qué zonas reciben domicilios en este momento, y por qué no las que no."""
+    ahora = ahora or horario.ahora_en(negocio)
+    cierres = db.cierres_vigentes(negocio_id)
+    lineas = ["📍 *Zonas ahora*"]
+    for num, z in negocio["zonas"].items():
+        abierta, motivo = zonas.disponible(negocio_id, negocio, num, ahora, cierres=cierres)
+        lineas.append(f"{num}. {z['nombre']}: " + ("✅ abierta" if abierta else f"🚫 {motivo}"))
+    if usa_gps(negocio):
+        tramos = ", ".join(f"hasta {zonas.km_texto(t['hasta'])} {plata(t['costo'])}"
+                           for t in sorted(negocio["tarifas_km"], key=lambda t: t["hasta"]))
+        lineas.append(f"🛰️ Por distancia: {tramos}")
+    limite = cierres.get("limite_km")
+    if limite:
+        hasta = f" hasta las {textos.hora_local(negocio, limite['hasta'])}" if limite["hasta"] else ""
+        lineas.append(f"📏 Límite: {zonas.km_texto(limite['valor'])}{hasta}")
+    return "\n".join(lineas)
 
 
 def _listar(negocio_id):
@@ -230,14 +311,26 @@ def _salio(negocio_id, negocio, pedido):
                     f"Si ya viste la plata, escribe primero: pagado {pedido_id}"), []
         return f"El pedido #{pedido_id} ya estaba marcado {'como listo' if recoge else 'en camino'}.", []
     if recoge:
-        cobro = (f" Paga {plata(pedido['total'])} en efectivo al recogerlo."
-                 if pedido["estado_pago"] == "CONTRA_ENTREGA" else "")
+        cobro = (f" Paga {plata(pedido['total'])} {config.COMO_PAGA.get(pedido['metodo_pago'], 'en efectivo')} "
+                 "al recogerlo." if pedido["estado_pago"] == "CONTRA_ENTREGA" else "")
         return (f"✅ Pedido #{pedido_id} listo para recoger. Ya le avisé al cliente.",
                 [(pedido["telefono"], f"✅ ¡Tu pedido está listo! Pasa por él a {textos.direccion_local(negocio)}."
                                       f"{cobro}")])
-    cobro = (f" Ten listos {plata(pedido['total'])} en efectivo." if pedido["estado_pago"] == "CONTRA_ENTREGA" else "")
+    cobro = _cobro_al_salir(pedido)
     return (f"🛵 Pedido #{pedido_id} en camino. Ya le avisé al cliente.",
             [(pedido["telefono"], f"🛵 ¡Tu pedido va en camino! Llega en unos minutos.{cobro}")])
+
+
+def _cobro_al_salir(pedido):
+    """Lo que se le recuerda al cliente cuando el pedido sale, según cómo va a pagar en la puerta."""
+    if pedido["estado_pago"] != "CONTRA_ENTREGA":
+        return ""
+    valor = plata(pedido["total"])
+    if pedido["metodo_pago"] == "tarjeta_entrega":
+        return f" Ten lista tu tarjeta para pagar {valor} en el datáfono. {config.AVISO_TARJETA}"
+    if pedido["metodo_pago"] == "qr_entrega":
+        return f" Ten lista la app de tu banco para pagar {valor} con el QR que lleva el domiciliario."
+    return f" Ten listos {valor} en efectivo."
 
 
 def _entregado(negocio_id, negocio, pedido):

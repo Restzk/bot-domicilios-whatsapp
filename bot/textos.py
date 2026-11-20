@@ -3,7 +3,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from . import config, pagos
-from .calculos import descuento_cupon, domicilio, extras_elegidos, plata, precio_unidad, subtotal, total
+from .calculos import descuento_cupon, domicilio, extras_elegidos, plata, precio_unidad, subtotal, total, zona_de
 from .whatsapp import MAX_FILAS, MAX_TITULO, ConLista, fila
 
 MAX_SIN_CATEGORIAS = 10  # hasta esta cantidad de productos se muestran todos juntos, sin pasar por categorías
@@ -151,15 +151,6 @@ def texto_persona(negocio, abierto, pidiendo):
     return "\n\n".join(lineas)
 
 
-def texto_zonas(negocio):
-    lineas = ["📍 ¿A qué zona va el domicilio?", ""]
-    for num, z in negocio["zonas"].items():
-        lineas.append(f"{num}. {z['nombre']} - domicilio {plata(z['costo'])} "
-                      f"(pedido mínimo {plata(z['minimo'])})")
-    lineas += ["", "Escribe el *número* de tu zona."]
-    return "\n".join(lineas)
-
-
 def texto_pagos(negocio):
     lineas = ["💳 ¿Cómo vas a pagar?", ""]
     for i, m in enumerate(pagos.metodos_pago(negocio), start=1):
@@ -246,7 +237,7 @@ def texto_resumen(negocio, s, hay_cupones=False):
     if s.get("recoger"):
         entrega = f"🏃 Lo recoges en: {direccion_local(negocio)}"
     else:
-        zona = negocio["zonas"][s["zona"]]
+        zona = zona_de(negocio, s)
         lineas.append(f"Domicilio ({zona['nombre']}): {plata(zona['costo'])}")
         entrega = f"📍 {zona['nombre']}, {s['direccion']}" + (" (ubicación enviada ✅)" if s.get("ubicacion") else "")
     if s.get("premio_sellos"):
@@ -331,9 +322,11 @@ def texto_confirmacion(negocio, s):
                   "Te avisamos por aquí cuando puedas pasar por él.")
     else:
         cuando = f"Llegará en aproximadamente {tiempo_entrega(negocio)}."
-    if s["pago"] == "efectivo":
+    if s["pago"] in config.AL_RECIBIR:
         al = "al recogerlo" if s.get("recoger") else "al recibirlo"
-        return f"🎉 ¡Pedido confirmado! {cuando}\nPagas {valor} en efectivo {al}.{seguimiento}"
+        como = "en efectivo" if s["pago"] == "efectivo" else config.COMO_PAGA[s["pago"]].split(" (")[0]
+        aviso = f"\n{config.AVISO_TARJETA}" if s["pago"] == "tarjeta_entrega" else ""
+        return f"🎉 ¡Pedido confirmado! {cuando}\nPagas {valor} {como} {al}.{aviso}{seguimiento}"
     sale_o_listo = (f"estará listo en unos {tiempo_recoger(negocio)} en {direccion_local(negocio)}" if s.get("recoger")
                     else f"tu pedido sale (≈ {tiempo_entrega(negocio)})")
     if s["pago"] == "transferencia":

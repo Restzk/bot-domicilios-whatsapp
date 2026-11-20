@@ -18,8 +18,9 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from . import config, db, fudo, horario, notificaciones, pagos, textos
-from .calculos import domicilio, extras_elegidos, items_del_carrito, leer_valor, plata, subtotal, total
+from . import config, db, fudo, horario, notificaciones, pagos, textos, zonas
+from .calculos import (POR_GPS, distancia_km, domicilio, extras_elegidos, items_del_carrito, leer_ubicacion,
+                       leer_valor, plata, subtotal, total, usa_gps, zona_de)
 
 MAX_TEXTO = 500       # nadie necesita más para pedir; corta mensajes gigantes
 MAX_NOMBRE = 60
@@ -74,6 +75,26 @@ ENLACE = re.compile(
     r"|ru|cn|tk|biz|live|pro|lat|vip|fun|icu|lol|club|bet|win|pw|cyou|sbs|cfd|ink|work"
     r"|ar|mx|pe|cl|ec|ve|bo|py|uy|br|us|uk|tv|ai|cc|ws|gt|hn|sv|ni|cr|pa|cu|pr)(?![a-z0-9-])", re.IGNORECASE)
 SIN_ENLACES = "🔒 Por seguridad no aceptamos enlaces aquí. Escríbelo sin el enlace, por favor."
+# Un número de tarjeta escrito en la nota (o en el nombre, la dirección...) le llegaría al dueño por WhatsApp y
+# quedaría guardado. El bot nunca necesita la tarjeta: si un texto la trae, se rechaza.
+POSIBLE_TARJETA = re.compile(r"(?:\d[ -]?){13,19}")
+SIN_TARJETAS = ("🔒 Parece que escribiste un número de tarjeta. ¡No lo mandes por aquí! Nunca te pediremos datos de "
+                "tu tarjeta: el pago se hace en el datáfono o en la app de tu banco. Escríbelo de nuevo sin ese número.")
+
+
+def parece_tarjeta(texto):
+    """True si el texto trae un número de 13 a 19 dígitos que pasa la prueba de Luhn (la que cumplen todas las
+    tarjetas). Así no se confunde con un teléfono (10 dígitos) ni con una dirección."""
+    for encontrado in POSIBLE_TARJETA.finditer(texto or ""):
+        digitos = [int(c) for c in encontrado.group() if c.isdigit()]
+        suma = 0
+        for i, d in enumerate(reversed(digitos)):
+            if i % 2 == 1:
+                d = d * 2 - 9 if d > 4 else d * 2
+            suma += d
+        if 13 <= len(digitos) <= 19 and suma % 10 == 0:
+            return True
+    return False
 
 
 def nueva_sesion():
@@ -187,13 +208,26 @@ def texto_tipo_de_pedido(negocio):
             "Escribe *1* o *2*.")
 
 
+def _texto_zonas(negocio_id, negocio, ahora=None):
+    """La lista de zonas con lo que está cerrado AHORA tachado (y la opción de recoger, si el local la tiene)."""
+    return zonas.texto_zonas(negocio_id, negocio, ahora or horario.ahora_en(negocio), ofrece_recoger(negocio))
+
+
+def _momento_de_entrega(negocio, s, ahora=None):
+    """Para revisar si una zona está abierta: la hora del pedido programado, o ahora."""
+    ahora = ahora or horario.ahora_en(negocio)
+    if s.get("para"):
+        return datetime.fromisoformat(s["para"]).astimezone(ahora.tzinfo)
+    return ahora
+
+
 def _pedir_datos(negocio_id, negocio, s):
     """Después de elegir los productos: el nombre (o lo que sigue, si ya lo dio)."""
     if "nombre" in s:  # volvió a agregar productos, o repitió un pedido: ya tenemos su nombre
         if s.get("recoger"):  # sin domicilio no se miran los sellos, así que el teléfono no hace falta
             return _ir_a_pago(negocio_id, negocio, None, s)
         s["estado"] = "ZONA"
-        return textos.texto_zonas(negocio), s
+        return _texto_zonas(negocio_id, negocio), s
     s["estado"] = "NOMBRE"
     return "Perfecto. ¿A nombre de quién es el pedido?", s
 
@@ -287,19 +321,19 @@ def _crear_pedido(negocio_id, negocio, telefono, s):
     """Guarda el pedido en la base de datos. Devuelve (pedido_id, referencia, nuevo).
     Puede lanzar db.BeneficioNoDisponible si el cupón o los sellos ya no se pueden usar."""
     referencia = f"{negocio_id}-{uuid.uuid4().hex[:10]}" if s["pago"] == "link" else None
-    estado = "CONTRA_ENTREGA" if s["pago"] == "efectivo" else "PENDIENTE"
+    estado = "CONTRA_ENTREGA" if s["pago"] in config.AL_RECIBIR else "PENDIENTE"
     sin_descuento = subtotal(negocio, s) + domicilio(negocio, s)
     if s.get("recoger"):
         zona, direccion = textos.RECOGE, (negocio.get("recoger") or {}).get("direccion") or "En el local"
     else:
-        zona, direccion = negocio["zonas"][s["zona"]]["nombre"], s["direccion"]
+        zona, direccion = zona_de(negocio, s)["nombre"], s["direccion"]
     return db.crear_pedido(negocio_id, telefono, s["nombre"], direccion, zona, items_del_carrito(negocio, s),
                            total(negocio, s), s["pago"], estado, referencia,
                            s.get("notas"), s.get("ubicacion"), s.get("sesion"),
                            descuento=sin_descuento - total(negocio, s),
                            cupon=(s.get("cupon") or {}).get("codigo"),
                            premio_sellos=s.get("premio_sellos") or 0, para=s.get("para"),
-                           recoger=s.get("recoger", False))
+                           recoger=s.get("recoger", False), km=s.get("km"))
 
 
 def _quitar_agotados(negocio_id, negocio, s):
@@ -360,7 +394,7 @@ def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
         if s["estado"] in ("PAGO", "EFECTIVO", "CONFIRMAR"):
             s["estado"] = "ZONA"
             return ("El restaurante ya no tiene pedidos para recoger en este momento, así que te lo llevamos 🛵\n\n"
-                    + textos.texto_zonas(negocio))
+                    + _texto_zonas(negocio_id, negocio))
     s["carrito"] = {num: cant for num, cant in s["carrito"].items() if num in negocio["menu"]}
     if s.get("extras"):
         s["extras"] = {k: v for k, v in s["extras"].items() if k.isdigit() and int(k) in s["carrito"]}
@@ -372,11 +406,11 @@ def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
     if s["estado"] in ("CANTIDAD", "ADICIONES") and s["producto"] not in negocio["menu"]:
         s["estado"] = "MENU"
         return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio, s)
-    if "zona" in s and s["zona"] not in negocio["zonas"]:
+    if "zona" in s and zona_de(negocio, s) is None:  # borró el barrio, o cambió los precios por km
         del s["zona"]
         if s["estado"] in ("DIRECCION", "PAGO", "EFECTIVO", "CONFIRMAR", "MISMA_DIRECCION"):
             s["estado"] = "ZONA"
-            return "Las zonas de entrega cambiaron. Elige de nuevo la tuya.\n\n" + textos.texto_zonas(negocio)
+            return "Las zonas de entrega cambiaron. Elige de nuevo la tuya.\n\n" + _texto_zonas(negocio_id, negocio)
     return None
 
 
@@ -430,7 +464,12 @@ def _armar_repeticion(negocio_id, negocio, telefono):
     if not carrito:
         return None
     zona = next((n for n, z in negocio["zonas"].items() if z["nombre"] == pedido["zona"]), None)
-    return {"carrito": carrito, "extras": extras, "nombre": pedido["nombre"], "zona": zona,
+    km = None
+    local, cliente = leer_ubicacion(negocio.get("ubicacion_local")), leer_ubicacion(pedido["ubicacion"])
+    if zona is None and usa_gps(negocio) and local and cliente:  # la vez pasada se cobró por distancia
+        zona, km = POR_GPS, distancia_km(local, cliente)
+    return {"carrito": carrito, "extras": extras, "nombre": pedido["nombre"], "zona": zona, "km": km,
+            "ubicacion": pedido["ubicacion"],
             "direccion": pedido["direccion"], "recoger": bool(pedido["recoger"])}
 
 
@@ -451,14 +490,17 @@ def _repetir(negocio_id, negocio, telefono, s):
     if s.get("recoger"):
         respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
         return texto + "🏃 Lo recoges en el local.\n\n" + respuesta, s
-    zona = negocio["zonas"].get(plan["zona"]) if plan["zona"] else None
-    if zona and plan["direccion"] and subtotal(negocio, s) >= zona["minimo"]:
+    zona = zona_de(negocio, plan) if plan["zona"] else None
+    abierta = zona and zonas.disponible(negocio_id, negocio, plan["zona"], horario.ahora_en(negocio), plan["km"])[0]
+    if zona and abierta and plan["direccion"] and subtotal(negocio, s) >= zona["minimo"]:
         s["zona"], s["direccion"] = plan["zona"], plan["direccion"]
+        if plan["zona"] == POR_GPS:
+            s["km"], s["ubicacion"] = plan["km"], plan["ubicacion"]
         s["estado"] = "MISMA_DIRECCION"
         return (texto + f"¿Lo enviamos a la misma dirección?\n📍 {zona['nombre']}, {plan['direccion']}\n\n"
                 "1. Sí, a esa dirección\n2. Otra dirección"), s
     s["estado"] = "ZONA"
-    return texto + textos.texto_zonas(negocio), s
+    return texto + _texto_zonas(negocio_id, negocio), s
 
 
 # ---------------------------------------------------------------- calificación
@@ -653,6 +695,12 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                 return ("No entendí 😅. Escribe el número de una categoría, o *0* para terminar.\n\n"
                         + _menu(negocio_id, negocio, s)), s
         if n in negocio["menu"]:
+            categoria = s.get("categoria")
+            # Viendo una categoría, solo valen sus productos: con pizzas por tamaño, escribir "1" mirando las
+            # medianas no debe agregar la pizza 1 de otra categoría (otro tamaño y otro precio)
+            if categoria and n not in textos.categorias(negocio).get(categoria, []):
+                return (f"😅 El {n} no está en *{categoria}*. Escribe un número de esta lista, o *volver* para ver "
+                        "las categorías.\n\n" + _menu(negocio_id, negocio, s)), s
             return _elegir_producto(negocio_id, negocio, n, s)
         return ("No entendí 😅. Escribe el número de un producto, o *0* para terminar.\n\n"
                 + _menu(negocio_id, negocio, s)), s
@@ -708,6 +756,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         nombre = " ".join(texto.split())  # sin saltos de línea ni espacios repetidos
         if len(nombre) < 2:
             return "Escribe tu nombre, por favor.", s
+        if parece_tarjeta(nombre):
+            return SIN_TARJETAS, s
         if ENLACE.search(nombre):
             return SIN_ENLACES, s
         if len(nombre) > MAX_NOMBRE:
@@ -717,15 +767,23 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
             return f"Gracias, {s['nombre']}.\n\n" + respuesta, s
         s["estado"] = "ZONA"
-        return f"Gracias, {s['nombre']}.\n\n" + textos.texto_zonas(negocio), s
+        return f"Gracias, {s['nombre']}.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
 
     if estado == "ZONA":
         if t in ("agregar", "mas", "más"):  # volver a sumar productos
             s["estado"] = "MENU"
             return ("Claro, sigue agregando. Elige otro producto, o escribe *0* para terminar.\n\n"
                     + _menu(negocio_id, negocio, s)), s
+        if t in ("recoger", "lo recojo", "paso por el", "paso por él") and ofrece_recoger(negocio):
+            s["recoger"] = True
+            s.pop("zona", None)
+            respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
+            return "🏃 ¡Listo! Lo recoges en el local, sin domicilio.\n\n" + respuesta, s
         if n in negocio["zonas"]:
             zona = negocio["zonas"][n]
+            abierta, motivo = zonas.disponible(negocio_id, negocio, n, ahora)
+            if not abierta:
+                return f"😔 {zona['nombre']}: {motivo}.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
             sub = subtotal(negocio, s)
             if sub < zona["minimo"]:
                 return (f"Para {zona['nombre']} el pedido mínimo es {plata(zona['minimo'])} y llevas {plata(sub)}.\n"
@@ -733,7 +791,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             s["zona"] = n
             s["estado"] = "DIRECCION"
             return f"Entregamos en {zona['nombre']} 👍 ¿Cuál es tu dirección? (calle, número y alguna referencia)", s
-        return "No entendí la zona.\n\n" + textos.texto_zonas(negocio), s
+        return "No entendí la zona.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
 
     if estado == "MISMA_DIRECCION":
         if n == 1 or RESPUESTA_SI.fullmatch(t):
@@ -742,7 +800,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             s.pop("zona", None)
             s.pop("direccion", None)
             s["estado"] = "ZONA"
-            return textos.texto_zonas(negocio), s
+            return _texto_zonas(negocio_id, negocio, ahora), s
         return "Responde *1* para enviarlo a la misma dirección o *2* para darnos otra.", s
 
     if estado == "DIRECCION":
@@ -751,6 +809,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return "La dirección parece muy corta. Incluye calle, número y alguna referencia.", s
         if len(direccion) > MAX_DIRECCION:
             return f"La dirección es muy larga (máximo {MAX_DIRECCION} caracteres).", s
+        if parece_tarjeta(direccion):
+            return SIN_TARJETAS, s
         if ENLACE.search(direccion):
             return SIN_ENLACES, s
         s["direccion"] = direccion
@@ -795,6 +855,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return "Escribe tu comentario, o *no* para omitirlo.", s
         if len(comentario) > MAX_COMENTARIO:
             return f"El comentario es muy largo (máximo {MAX_COMENTARIO} caracteres). Escríbelo más corto.", s
+        if parece_tarjeta(comentario):
+            return SIN_TARJETAS, s
         if ENLACE.search(comentario):
             return SIN_ENLACES, s
         if pedido_id and db.comentar_calificacion(negocio_id, pedido_id, telefono, comentario):
@@ -837,15 +899,29 @@ def _confirmar(negocio_id, negocio, telefono, texto, t, n, ahora, s):
                         "(ej: _programar 12:30 pm_)."), s
             return ("Uy, acabamos de cerrar y no alcanzamos a tomar tu pedido 😔\n\n"  # pudo cerrar mientras pedía
                     + horario.mensaje_cerrado(negocio)), None
+        if not s.get("recoger"):  # la zona pudo cerrarse mientras pedía (o a la hora programada no se entrega)
+            abierta, motivo = zonas.disponible(negocio_id, negocio, s["zona"], _momento_de_entrega(negocio, s, ahora),
+                                               s.get("km"))
+            if not abierta:
+                s["estado"] = "ZONA"
+                s.pop("zona", None)
+                return f"😔 Uy, {motivo}. Elige otra opción:\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
         quitados = _quitar_agotados(negocio_id, negocio, s)  # se agotó algo mientras pedía
         if quitados:
             aviso = f"😔 Se acaba de agotar: {', '.join(quitados)}. Lo quité de tu pedido.\n\n"
-            zona = negocio["zonas"][s["zona"]]
+            zona = {"nombre": textos.RECOGE, "minimo": 0} if s.get("recoger") else zona_de(negocio, s)
             if not s["carrito"] or subtotal(negocio, s) < zona["minimo"]:
                 s["estado"] = "MENU"
                 return (aviso + f"Agrega otro producto (pedido mínimo para {zona['nombre']}: "
                         f"{plata(zona['minimo'])}) y luego escribe *0*.\n\n" + _menu(negocio_id, negocio, s)), s
             return aviso + _resumen(negocio_id, negocio, s), s
+        # El total pudo subir después de decir "pago con..." (otra ubicación más lejos, o el dueño cambió el precio
+        # del domicilio): el domiciliario no puede salir con un "cambio" negativo
+        if s.get("pago") == "efectivo" and s.get("paga_con") is not None and s["paga_con"] < total(negocio, s):
+            s.pop("paga_con")
+            s["estado"] = "EFECTIVO"
+            return (f"El total cambió: ahora es *{plata(total(negocio, s))}*. ¿Con cuánto vas a pagar? "
+                    "Escribe el valor, o *exacto*."), s
         try:
             s["pedido_id"], s["referencia"], nuevo = _crear_pedido(negocio_id, negocio, telefono, s)
         except db.BeneficioNoDisponible as e:
@@ -853,10 +929,10 @@ def _confirmar(negocio_id, negocio, telefono, texto, t, n, ahora, s):
         s["estado"] = "FIN"
         # Si nuevo es False, otro mensaje de este mismo cliente ya creó el pedido y avisó a la cocina.
         # Con link de pago la cocina se entera cuando Wompi confirma el pago (ver pagos.py)
-        if nuevo and s["pago"] in ("efectivo", "transferencia"):
+        if nuevo and s["pago"] in (*config.AL_RECIBIR, "transferencia"):
             notificaciones.nuevo_pedido(negocio, telefono, s)
         # El efectivo se paga al entregar: solo va a Fudo desde ya si el restaurante lo pidió en el panel
-        if nuevo and s["pago"] == "efectivo" and (negocio.get("fudo") or {}).get("enviar_efectivo"):
+        if nuevo and s["pago"] in config.AL_RECIBIR and (negocio.get("fudo") or {}).get("enviar_efectivo"):
             fudo.programar_envio(negocio_id, s["pedido_id"])
         return textos.texto_confirmacion(negocio, s), s
     if RESPUESTA_NO.fullmatch(t):
@@ -865,6 +941,8 @@ def _confirmar(negocio_id, negocio, telefono, texto, t, n, ahora, s):
     if len(nota) >= 3 and n is None:  # cualquier otro texto es una nota para la cocina
         if len(nota) > MAX_NOTAS:
             return f"La nota es muy larga (máximo {MAX_NOTAS} caracteres). Escríbela más corta.", s
+        if parece_tarjeta(nota):
+            return SIN_TARJETAS, s
         if ENLACE.search(nota):
             return SIN_ENLACES, s
         s["notas"] = nota  # una nota nueva reemplaza la anterior (así se puede corregir)
@@ -908,6 +986,42 @@ def _leer_coordenadas(latitud, longitud):
     return f"{lat:.6f},{lon:.6f}" if -90 <= lat <= 90 and -180 <= lon <= 180 else None
 
 
+DESPUES_DE_ZONA = ("DIRECCION", "PAGO", "EFECTIVO", "CONFIRMAR", "MISMA_DIRECCION")
+
+
+def _cobrar_por_distancia(negocio_id, negocio, telefono, direccion, s):
+    """El cliente mandó su ubicación cuando se le pregunta la zona (o la cambió después): el domicilio se cobra por
+    la distancia al local, con la tabla del dueño. El precio se calcula aquí, en el servidor, siempre."""
+    km = s["km"]
+    abierta, motivo = zonas.disponible(negocio_id, negocio, POR_GPS, horario.ahora_en(negocio), km)
+    if not abierta:
+        s.pop("zona", None)
+        s["estado"] = "ZONA"
+        return f"📍 ¡Gracias! Pero {motivo} 😔\n\n" + _texto_zonas(negocio_id, negocio), s
+    tramo = zona_de(negocio, {"zona": POR_GPS, "km": km})
+    sub = subtotal(negocio, s)
+    if sub < tramo["minimo"]:
+        s.pop("zona", None)
+        s["estado"] = "ZONA"
+        return (f"📍 Estás a {zonas.km_texto(km)}: el pedido mínimo es {plata(tramo['minimo'])} y llevas {plata(sub)}.\n"
+                "Escribe *agregar* para sumar más productos, o elige otra opción.\n\n"
+                + _texto_zonas(negocio_id, negocio)), s
+    cambio = s.get("zona") == POR_GPS and s["estado"] in DESPUES_DE_ZONA and s["estado"] != "DIRECCION"
+    s["zona"] = POR_GPS
+    precio = f"📍 Estás a {zonas.km_texto(km)} del local: domicilio *{plata(tramo['costo'])}*."
+    if cambio:  # ya iba más adelante: se queda ahí, con el precio nuevo
+        if s["estado"] == "CONFIRMAR":
+            return f"{precio}\n\n" + _resumen(negocio_id, negocio, s), s
+        return f"{precio} Sigamos donde íbamos 🙂", s
+    if len(direccion) >= 6:  # WhatsApp a veces manda también la dirección escrita del lugar
+        s["direccion"] = direccion
+        respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
+        return f"{precio}\n📍 {direccion}\n\n" + respuesta, s
+    s["estado"] = "DIRECCION"
+    return (f"{precio}\nAhora escribe tu dirección (calle, número, apto o una referencia) para que el domiciliario "
+            "te encuentre."), s
+
+
 def recibir_ubicacion(negocio_id, telefono, latitud, longitud, direccion=None):
     """Se llama cuando el cliente manda su ubicación con el clip de WhatsApp.
     Se guarda como "lat,lon" y el dueño la recibe como link de Google Maps."""
@@ -930,6 +1044,12 @@ def recibir_ubicacion(negocio_id, telefono, latitud, longitud, direccion=None):
             notificaciones.ubicacion_recibida(negocio, pedido, ubicacion)
             return "📍 ¡Gracias! Le pasamos tu ubicación al negocio.", s
         s["ubicacion"] = ubicacion
+        local = leer_ubicacion(negocio.get("ubicacion_local"))
+        if local:  # el dueño ve a cuántos km queda (y sirve para cobrar por distancia)
+            s["km"] = distancia_km(local, leer_ubicacion(ubicacion))
+        if usa_gps(negocio) and not s.get("recoger") and (
+                s["estado"] == "ZONA" or (s.get("zona") == POR_GPS and s["estado"] in DESPUES_DE_ZONA)):
+            return _cobrar_por_distancia(negocio_id, negocio, telefono, direccion, s)
         if s["estado"] == "DIRECCION":
             if len(direccion) >= 6:  # WhatsApp a veces manda también la dirección escrita del lugar
                 s["direccion"] = direccion

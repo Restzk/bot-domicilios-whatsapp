@@ -7,7 +7,8 @@ tramitan las cuentas de Meta y Wompi que se necesitan para usarlo de verdad.
   python demo.py --sin-abrir   sin abrir el navegador solo
 Para cerrarla: Ctrl+C en esta ventana.
 
-Usa su propia base de datos (demo.db), separada de la del bot real, y empieza limpia cada vez que la abres.
+Usa su propia base de datos (demo.db, o demo-<puerto>.db en otro puerto), separada de la del bot real, y empieza
+limpia cada vez que la abres.
 Nada sale a internet: los mensajes de WhatsApp se ven en la página y el pago es de mentira (pero firmado).
 """
 import os
@@ -22,7 +23,10 @@ ABRIR_NAVEGADOR = "--sin-abrir" not in sys.argv
 # Todo esto se fija ANTES de cargar el bot, porque el bot lee su configuración al arrancar
 os.environ.update({
     "DEMO": "1",
-    "DB_PATH": os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo.db"),
+    # Una base por puerto: si hay dos demos abiertas a la vez (p. ej. una vieja que quedó prendida), no se pisan
+    # la configuración ni las conversaciones. La del puerto 5000 sigue siendo demo.db.
+    "DB_PATH": os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "demo.db" if PUERTO == 5000 else f"demo-{PUERTO}.db"),
     "PANEL_SECRET_KEY": secrets.token_urlsafe(32),  # nueva en cada arranque
     "PANEL_COOKIE_SEGURA": "0",                     # en tu PC es http, no https
     "COLA_SINCRONA": "1",                           # los avisos aparecen al instante

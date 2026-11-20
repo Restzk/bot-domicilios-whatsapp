@@ -103,6 +103,8 @@
   <br><b>Recoger y Fudo:</b> al saludar responde <b>2</b> para <b>recoger en el local</b> (sin domicilio). Cuando un pedido
   queda pagado, en el celular del dueño aparece cómo <b>llega solo a Fudo</b> (aquí es simulado). El dueño avisa que está
   listo con <b>listo 1</b>.
+  <br><b>Zonas:</b> cuando el bot pregunte la zona, toca <b>📍</b> para mandar tu ubicación: el domicilio se cobra por distancia.
+  El dueño puede escribir <b>cerrar zona 2</b>, <b>zonas</b> o <b>limite 2 km</b>, o usar los botones del panel.
 </div>
 
 <main>
@@ -149,7 +151,7 @@
 (() => {
   const SUGERENCIAS = {
     cliente: ["hola", "0", "si", "no", "exacto", "repetir", "estado", "cupon BIENVENIDA", "programar 8 pm", "5", "asesor", "borrar mis datos"],
-    dueno: ["pedidos", "salio 1", "entregado 1", "resumen", "reporte", "ayuda", "pausa", "reanudar", "menu"],
+    dueno: ["pedidos", "salio 1", "entregado 1", "resumen", "reporte", "zonas", "cerrar zona 2", "abrir zona 2", "ayuda", "pausa", "reanudar", "menu"],
   };
   let ultimo = 0;
   let esperando = { cliente: false, dueno: false };

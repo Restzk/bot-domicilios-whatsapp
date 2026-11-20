@@ -22,6 +22,10 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
 - 🕐 Respeta el horario de cada negocio (también horarios que pasan de medianoche).
 - 💳 **Link de pago Wompi** con firma de integridad y vencimiento: el valor no se puede alterar y el pedido
   solo se despacha cuando Wompi confirma el pago por webhook firmado. Si el monto no coincide, queda en revisión.
+- 💳 **Pago al recibir sin comisión en línea** (panel > Negocio): además del efectivo, **tarjeta en el datáfono** que
+  lleva el domiciliario o **QR / llave Bre-B**. El pedido se confirma de una vez; al dueño le llega "LLEVAR DATÁFONO"
+  o "LLEVAR EL QR (entrega solo cuando el pago aparezca en la app del banco)". El bot nunca pide datos de tarjeta y
+  rechaza un número de tarjeta escrito en el chat (prueba de Luhn), para que no quede guardado ni le llegue a nadie.
 - 🧾 Transferencias: el cliente manda la captura, el bot se la reenvía al dueño, y el dueño confirma
   con `pagado 12` solo después de verla en su banco (una captura sola nunca confirma un pago).
 - 🔧 **Panel del dueño por WhatsApp**:
@@ -37,6 +41,9 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
   | `menu` | ver el menú como lo ven los clientes |
   | `resumen` | ventas de hoy, lo más vendido y pagos pendientes (`resumen semana`, `resumen mes`) |
   | `reporte` | el reporte de la semana, el mismo que llega solo cada lunes a las 8 a. m. |
+  | `zonas` | qué zonas reciben domicilios ahora y por qué no las que no |
+  | `cerrar zona 3` / `abrir zona 3` | dejar de enviar a la zona 3 / volver a enviar (`cerrar zona 3 hasta 22:00` se abre sola) |
+  | `limite 4 km` / `quitar limite` | no enviar más lejos de 4 km del local (también `limite 4 km hasta 23:00`) |
   | `pausa` / `reanudar` | dejar de tomar pedidos nuevos / volver a tomarlos |
   | `ayuda` | la lista de comandos |
 - 🛵 Aviso inmediato al dueño de cada pedido nuevo, pago confirmado o alerta (con plantilla de Meta como
@@ -50,6 +57,23 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
   `borrar mis datos`, que anonimiza los pedidos del cliente sin alterar las ventas del resumen.
 - ⚡ Cola en segundo plano: el servidor le responde a Meta al instante y procesa los mensajes de cada
   cliente en orden.
+
+### Domicilio por distancia y cierre de zonas
+
+- 🛰️ **Por distancia** (panel > Negocio): con la ubicación del local y una tabla de precios por km (ej: hasta 2 km
+  $3.000, hasta 4 km $5.000, hasta 6 km $7.000), el bot le pide al cliente su **ubicación de WhatsApp** y cobra
+  según la distancia: línea recta (fórmula del haversine) × 1,3 para parecerse al recorrido por las calles. Sin
+  Google Maps: no cuesta nada ni necesita otra llave. Quien no manda ubicación elige su barrio como siempre. Más
+  lejos que la última fila: "no llegamos" (y se le ofrece recoger). Cada fila puede tener su pedido mínimo y su
+  horario (ej: más de 4 km solo hasta las 21:00).
+- 🚫 **Cierre de zonas**: con comandos (`cerrar zona 3`, `limite 4 km`...), con los botones *Cerrar*, *Cerrar 1 hora*
+  y *Abrir* de la pantalla de pedidos, o **programado** con el horario de entrega de cada zona en el panel. El
+  cliente ve la zona tachada y el porqué. Se revisa al elegir la zona y otra vez al confirmar (y, si el pedido es
+  programado, a la hora para la que es).
+- 🔒 El precio siempre lo calcula el servidor con la tabla del dueño. Una ubicación se puede elegir en cualquier
+  punto del mapa, así que al dueño le llega la distancia y el mapa de cada pedido, y un **⚠️ OJO** si eligió un
+  barrio más barato de lo que costaría por su ubicación. Si el total sube después de decir con cuánto paga en
+  efectivo, se le vuelve a preguntar. "Borrar mis datos" también borra la ubicación y la distancia.
 
 ### Recoger en el local y conexión con Fudo
 

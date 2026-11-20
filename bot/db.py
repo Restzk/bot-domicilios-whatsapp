@@ -206,6 +206,14 @@ def iniciar_db():
                 actualizado  TEXT NOT NULL
             )""")
         con.execute("CREATE INDEX IF NOT EXISTS fudo_por_estado ON fudo_envios (estado, proximo)")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS cierres (
+                negocio_id   TEXT NOT NULL,
+                clave        TEXT NOT NULL,      -- "zona:3" (un barrio cerrado) o "limite_km" (no más lejos de X km)
+                valor        REAL,               -- para "limite_km": los km máximos
+                hasta        TEXT,               -- UTC; NULL = hasta que el dueño lo vuelva a abrir
+                PRIMARY KEY (negocio_id, clave)
+            )""")
         # Columnas nuevas: se agregan también a bases creadas con una versión anterior del bot
         for columna in ("notas TEXT", "ubicacion TEXT", "entrega TEXT", "despachado TEXT", "sesion TEXT",
                         "por_devolver INTEGER DEFAULT 0",  # 1: entró plata de un pedido que no va a salir
@@ -217,7 +225,8 @@ def iniciar_db():
                         "beneficio_devuelto INTEGER DEFAULT 0",  # 1: el cupón/sellos se devolvieron (pedido caído)
                         "para TEXT",                       # pedido programado: fecha y hora local (ISO)
                         "recordado INTEGER DEFAULT 0",     # 1: ya se le recordó al dueño el pedido programado
-                        "recoger INTEGER DEFAULT 0"):      # 1: el cliente lo recoge en el local (sin domicilio)
+                        "recoger INTEGER DEFAULT 0",       # 1: el cliente lo recoge en el local (sin domicilio)
+                        "km REAL"):                        # distancia al local, si mandó su ubicación
             _agregar_columna(con, "pedidos", columna)
         # Una conversación crea como máximo un pedido, aunque el cliente mande "si" dos veces a la vez
         con.execute("CREATE UNIQUE INDEX IF NOT EXISTS un_pedido_por_sesion ON pedidos (sesion)")
@@ -283,7 +292,7 @@ def borrar_datos_cliente(negocio_id, telefono):
     anonimo = "borrado-" + hashlib.sha256(f"{negocio_id}:{telefono}".encode()).hexdigest()[:10]
     with db() as con:
         cur = con.execute(
-            "UPDATE pedidos SET telefono=?, nombre='(borrado)', direccion='(borrado)', ubicacion=NULL, notas=NULL,"
+            "UPDATE pedidos SET telefono=?, nombre='(borrado)', direccion='(borrado)', ubicacion=NULL, km=NULL, notas=NULL,"
             " comprobante=NULL WHERE negocio_id=? AND telefono=?", (anonimo, negocio_id, telefono))
         con.execute("DELETE FROM sesiones WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
         con.execute("DELETE FROM mensajes WHERE telefono=?", (telefono,))
@@ -494,7 +503,7 @@ class BeneficioNoDisponible(Exception):
 
 def crear_pedido(negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago, estado_pago, referencia,
                  notas=None, ubicacion=None, sesion=None, descuento=0, cupon=None, premio_sellos=0, para=None,
-                 recoger=False):
+                 recoger=False, km=None):
     """Guarda el pedido confirmado. Devuelve (pedido_id, referencia, nuevo).
     "sesion" identifica la conversación: si ya creó un pedido (dos "si" a la vez), se devuelve
     ese mismo pedido con nuevo=False en lugar de crear otro.
@@ -505,10 +514,10 @@ def crear_pedido(negocio_id, telefono, nombre, direccion, zona, items, total, me
             cur = con.execute(
                 "INSERT INTO pedidos (negocio_id, telefono, nombre, direccion, zona, items, total, metodo_pago,"
                 " estado_pago, referencia, notas, ubicacion, sesion, creado, descuento, cupon, premio_sellos, para,"
-                " recoger) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " recoger, km) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (negocio_id, telefono, nombre, direccion, zona, json.dumps(items, ensure_ascii=False),
                  total, metodo_pago, estado_pago, referencia, notas, ubicacion, sesion, ahora_utc(),
-                 descuento, cupon, premio_sellos, para, int(bool(recoger))))
+                 descuento, cupon, premio_sellos, para, int(bool(recoger)), km))
         except sqlite3.IntegrityError:
             if sesion is None:
                 raise
@@ -766,7 +775,7 @@ def reiniciar_negocio(negocio_id, telefonos=()):
     """Borra pedidos, conversaciones, agotados y pausa de UN negocio (solo para el de demostración)."""
     with db() as con:
         for tabla in ("pedidos", "sesiones", "agotados", "pausas", "pide_persona", "cupones", "cupones_usados",
-                      "sellos", "calificaciones", "fudo_envios"):
+                      "sellos", "calificaciones", "fudo_envios", "cierres"):
             con.execute(f"DELETE FROM {tabla} WHERE negocio_id=?", (negocio_id,))
         con.executemany("DELETE FROM mensajes WHERE telefono=?", [(t,) for t in telefonos])
         # Si ya no queda ningún pedido de nadie, la numeración vuelve a empezar en #1 (solo pasa en la base de la demo)
@@ -1003,3 +1012,27 @@ def decidir_envio_fudo(negocio_id, pedido_id, accion):
         return con.execute("UPDATE fudo_envios SET estado=?, error=NULL, proximo=?, actualizado=? WHERE pedido_id=?"
                            " AND negocio_id=? AND estado IN ('ERROR', 'DUDOSO')",
                            (nuevo, ahora_utc(), ahora_utc(), pedido_id, negocio_id)).rowcount == 1
+
+
+# ---------------------------------------------------------------- cierres de zonas
+def cerrar(negocio_id, clave, valor=None, hasta_utc=None):
+    """Cierra un barrio ("zona:3") o pone un límite de distancia ("limite_km", valor=km), hasta una hora o sin fin.
+    Si ya estaba cerrado, se reemplaza (así se puede cambiar la hora)."""
+    with db() as con:
+        con.execute("INSERT INTO cierres (negocio_id, clave, valor, hasta) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(negocio_id, clave) DO UPDATE SET valor=excluded.valor, hasta=excluded.hasta",
+                    (negocio_id, clave, valor, hasta_utc))
+
+
+def abrir(negocio_id, clave):
+    """True si había algo cerrado con esa clave."""
+    with db() as con:
+        return con.execute("DELETE FROM cierres WHERE negocio_id=? AND clave=?", (negocio_id, clave)).rowcount == 1
+
+
+def cierres_vigentes(negocio_id):
+    """{clave: fila} de lo que está cerrado AHORA. Los que ya vencieron se borran solos."""
+    ahora = ahora_utc()
+    with db() as con:
+        con.execute("DELETE FROM cierres WHERE negocio_id=? AND hasta IS NOT NULL AND hasta <= ?", (negocio_id, ahora))
+        return {f["clave"]: f for f in con.execute("SELECT * FROM cierres WHERE negocio_id=?", (negocio_id,))}

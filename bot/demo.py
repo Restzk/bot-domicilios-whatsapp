@@ -103,8 +103,14 @@ def negocio_demo():
         "zonas": {
             1: {"nombre": "Chapinero", "costo": 4000, "minimo": 15000},
             2: {"nombre": "Teusaquillo", "costo": 5000, "minimo": 20000},
-            3: {"nombre": "Usaquén", "costo": 7000, "minimo": 30000},
+            # Con horario de entrega: muestra cómo una zona se "cierra sola" a cierta hora
+            3: {"nombre": "Usaquén", "costo": 7000, "minimo": 30000, "horario": ("10:00", "22:00")},
         },
+        # Domicilio por distancia: el botón 📍 de la demo manda un punto a unos 2,9 km de este local
+        "ubicacion_local": "4.668000,-74.070000",
+        "tarifas_km": [{"hasta": 2.0, "costo": 3000, "minimo": 15000},
+                       {"hasta": 4.0, "costo": 5000, "minimo": 20000},
+                       {"hasta": 6.0, "costo": 7000, "minimo": 30000, "horario": ("10:00", "22:00")}],
         # Antes de cerrar ofrece lo que falte, en este orden: bebida, postre, acompañamiento
         "sugerencias": [15, 19, 11],
         "sellos_meta": 3,          # en la demo bastan 3 pedidos entregados para el domicilio gratis
@@ -117,6 +123,8 @@ def negocio_demo():
         "fudo": {"activo": True, "enviar_efectivo": False, "producto_domicilio": "9999"},
         "pagos": {
             "efectivo": True,
+            "tarjeta_entrega": True,  # el domiciliario lleva datáfono: sin comisión en línea
+            "qr_entrega": True,       # QR o llave Bre-B al recibir
             "transferencia": "Nequi 300 000 0000 a nombre de La Esquina (cuenta de ejemplo)",
             "link": {"minutos_expira": 30},
         },

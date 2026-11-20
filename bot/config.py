@@ -30,9 +30,17 @@ SALUDOS = ("hola", "menu", "menú", "reiniciar")
 DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 NOMBRE_PAGO = {
     "efectivo": "Efectivo",
+    "tarjeta_entrega": "Tarjeta al recibir (datáfono)",
+    "qr_entrega": "QR o Bre-B al recibir",
     "transferencia": "Transferencia",
     "link": "Link de pago (tarjeta / PSE / Nequi)",
 }
+# Se pagan cuando el pedido llega (o en la caja, si lo recoge): el pedido se confirma de una vez y no hay pasarela
+# ni comisión en línea. El bot NUNCA pide datos de tarjeta: el pago siempre pasa en el datáfono o en la app del banco.
+AL_RECIBIR = ("efectivo", "tarjeta_entrega", "qr_entrega")
+COMO_PAGA = {"efectivo": "en efectivo", "tarjeta_entrega": "con tarjeta (el domiciliario lleva datáfono)",
+             "qr_entrega": "con QR o Bre-B desde la app de tu banco"}
+AVISO_TARJETA = "🔒 Nunca te pediremos datos de tu tarjeta por WhatsApp."
 
 # Horario: {día: (abre, cierra)}, con día 0 = lunes ... 6 = domingo.
 # Un día que no aparece es un día cerrado. Formato "HH:MM" (24 horas).

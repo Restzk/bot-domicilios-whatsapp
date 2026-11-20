@@ -25,8 +25,9 @@ from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, rend
                    url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import cola, config, db, dueno, flujo, fudo, negocios, pagos, textos, whatsapp
-from .calculos import plata
+from . import cola, config, db, dueno, flujo, fudo, horario, negocios, pagos, textos, whatsapp
+from . import zonas as zonas_entrega  # "zonas" se usa como variable dentro del formulario del negocio
+from .calculos import leer_ubicacion, plata, usa_gps
 
 log = logging.getLogger("domicilios")
 SESION_MAXIMA = 16 * 3600  # segundos: la pantalla en vivo mantiene viva la sesión, pero al terminar el turno se cierra
@@ -38,7 +39,9 @@ INTENTOS_MAX_NEGOCIO = 10      # por negocio: frena a quien ataca un restaurante
                                # (más alto, para que un atacante no deje sin panel al dueño tan fácil)
 ACCIONES = ("pagado", "rechazar", "salio", "entregado", "cancelar", "devuelto")
 # Cómo se le muestran al dueño los estados internos (en vez de "APROBADO · EN_CAMINO")
-NOMBRE_METODO = {"efectivo": "💵 Efectivo", "transferencia": "🏦 Transferencia", "link": "💳 Link de pago"}
+NOMBRE_METODO = {"efectivo": "💵 Efectivo", "tarjeta_entrega": "💳 Tarjeta al recibir (llevar datáfono)",
+                 "qr_entrega": "📱 QR / Bre-B al recibir", "transferencia": "🏦 Transferencia",
+                 "link": "💳 Link de pago"}
 NOMBRE_ESTADO = {"CONTRA_ENTREGA": "Se cobra al entregar", "PENDIENTE": "⏳ Esperando pago", "APROBADO": "✅ Pagado",
                  "REVISAR": "⚠️ Revisar el pago", "RECHAZADO": "❌ Pago rechazado", "EXPIRADO": "Link vencido"}
 NOMBRE_ENTREGA = {"EN_CAMINO": "🛵 En camino", "ENTREGADO": "✅ Entregado", "CANCELADO": "🚫 Cancelado"}
@@ -48,6 +51,7 @@ CODIGO_FUDO = re.compile(r"[0-9]{1,10}")  # los ids de producto de Fudo son solo
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MAX_CATEGORIA = whatsapp.MAX_TITULO  # para que el nombre se vea completo en la lista para tocar
 MAX_ADICIONES = 8                    # por producto: más opciones confunden en WhatsApp
+MAX_TARIFAS_KM = 6                   # filas de precios por distancia en el panel
 MAX_SUGERENCIAS = 3                  # productos que el bot puede ofrecer antes de cerrar (ofrece uno solo)
 ADICION = re.compile(r"(.+?)(?:\s*\+?\s*\$?\s*([0-9][0-9.]*))?")  # "Tocineta 3.000" o "Sin cebolla"
 CODIGO_CUPON = re.compile(r"[A-Z0-9-]{4,20}")
@@ -171,9 +175,21 @@ def salir():
 
 
 # ---------------------------------------------------------------- pedidos
+def _estado_zonas(negocio_id, negocio):
+    """Para la tarjeta de zonas de la pantalla de pedidos: cada zona con si está abierta, y el límite de km."""
+    ahora, cierres = horario.ahora_en(negocio), db.cierres_vigentes(negocio_id)
+    filas = []
+    for num, z in negocio["zonas"].items():
+        abierta, motivo = zonas_entrega.disponible(negocio_id, negocio, num, ahora, cierres=cierres)
+        filas.append({"num": num, "nombre": z["nombre"], "abierta": abierta, "motivo": motivo,
+                      "cerrada_a_mano": f"zona:{num}" in cierres})
+    return {"zonas": filas, "limite": cierres.get("limite_km"), "gps": usa_gps(negocio)}
+
+
 def _datos_pedidos(negocio_id, negocio):
     pedidos = db.pedidos_por_atender(negocio_id, 50)
     return dict(negocio=negocio, pedidos=pedidos, fudo_activo=fudo.activo(negocio), nombre_fudo=NOMBRE_FUDO,
+                estado_zonas=_estado_zonas(negocio_id, negocio),
                 envios_fudo=db.envios_fudo_de(negocio_id, [p["id"] for p in pedidos]),
                 personas=db.pendientes_persona(negocio_id), devoluciones=db.pedidos_por_devolver(negocio_id), pausado=db.esta_pausado(negocio_id), resumen=dueno.resumen(negocio_id, negocio, "hoy"),
                 acciones=ACCIONES, esperando_pago=db.ESPERANDO_PAGO, vendido=db.VENDIDO,
@@ -422,6 +438,8 @@ def _leer_formulario_negocio(negocio, form):
 
     # Pagos
     nuevo["pagos"]["efectivo"] = bool(form.get("efectivo"))
+    nuevo["pagos"]["tarjeta_entrega"] = bool(form.get("tarjeta_entrega"))
+    nuevo["pagos"]["qr_entrega"] = bool(form.get("qr_entrega"))
     transferencia = _texto(form.get("transferencia"), 200)
     if transferencia:
         nuevo["pagos"]["transferencia"] = transferencia
@@ -452,7 +470,7 @@ def _leer_formulario_negocio(negocio, form):
             continue
         fila = _leer_zona(form, f"zona_{{}}_{num}")
         if fila is None:
-            errores.append(f"Zona {zona['nombre']}: revisa nombre, costo y mínimo.")
+            errores.append(f"Zona {zona['nombre']}: revisa nombre, costo, mínimo y el horario de entrega (HH:MM).")
             continue
         zonas[num] = fila
     if form.get("zona_nombre_nueva"):
@@ -464,19 +482,102 @@ def _leer_formulario_negocio(negocio, form):
     if not zonas:
         errores.append("Debe quedar al menos una zona de entrega.")
     nuevo["zonas"] = zonas
-    if not any([nuevo["pagos"].get("efectivo"), nuevo["pagos"].get("transferencia")]) and \
+
+    # Domicilio por distancia: la ubicación del local y los precios por km
+    ubicacion = (form.get("ubicacion_local") or "").strip()
+    coordenadas = leer_ubicacion(ubicacion.replace(" ", "")) if ubicacion else None
+    if ubicacion and coordenadas is None:
+        errores.append("La ubicación del local debe ser 'latitud, longitud' (cópiala de Google Maps: clic derecho "
+                       "sobre el local). Ej: 4.6533, -74.0836")
+    nuevo["ubicacion_local"] = f"{coordenadas[0]:.6f},{coordenadas[1]:.6f}" if coordenadas else None
+    tarifas, vistos = [], set()
+    for i in range(1, MAX_TARIFAS_KM + 1):
+        hasta_km = (form.get(f"tarifa_km_{i}") or "").strip().replace(",", ".")
+        if not hasta_km and not form.get(f"tarifa_costo_{i}"):
+            continue  # fila vacía
+        tarifa = _leer_tarifa(form, i, hasta_km)
+        if tarifa is None or tarifa["hasta"] in vistos:
+            errores.append(f"Precio por km {i}: revisa los km (0,5 a 50, sin repetir), el costo, el mínimo "
+                           "y el horario (HH:MM).")
+            continue
+        vistos.add(tarifa["hasta"])
+        tarifas.append(tarifa)
+    if tarifas and not coordenadas:
+        errores.append("Para cobrar por distancia, escribe primero la ubicación del local.")
+    nuevo["tarifas_km"] = sorted(tarifas, key=lambda t: t["hasta"])
+    if not any(nuevo["pagos"].get(m) for m in (*config.AL_RECIBIR, "transferencia")) and \
             not all(nuevo["pagos"].get("link", {}).get(k) for k in negocios.LLAVES_WOMPI):
         errores.append("Debe quedar al menos una forma de pago activa.")
     return nuevo, errores
+
+
+def _leer_horario_entrega(desde, hasta):
+    """("11:00", "21:00"), None si los dos están vacíos (entrega a toda hora), o False si algo está mal."""
+    desde, hasta = (desde or "").strip(), (hasta or "").strip()
+    if not desde and not hasta:
+        return None
+    if HORA.fullmatch(desde) and HORA.fullmatch(hasta):
+        return (desde, hasta)
+    return False
 
 
 def _leer_zona(form, patron):
     nombre = _texto(form.get(patron.format("nombre")), 40)
     costo = _entero(form.get(patron.format("costo")), 0, 1_000_000)
     minimo = _entero(form.get(patron.format("minimo")), 0, 10_000_000)
-    if nombre is None or costo is None or minimo is None:
+    rango = _leer_horario_entrega(form.get(patron.format("desde")), form.get(patron.format("hasta")))
+    if nombre is None or costo is None or minimo is None or rango is False or flujo.ENLACE.search(nombre):
         return None
-    return {"nombre": nombre, "costo": costo, "minimo": minimo}
+    zona = {"nombre": nombre, "costo": costo, "minimo": minimo}
+    if rango:
+        zona["horario"] = rango
+    return zona
+
+
+def _leer_tarifa(form, i, hasta_km):
+    """Una fila de precios por km, o None si algo está mal."""
+    try:
+        km = round(float(hasta_km), 1)
+    except ValueError:
+        return None
+    costo = _entero(form.get(f"tarifa_costo_{i}"), 0, 1_000_000)
+    minimo = _entero(form.get(f"tarifa_minimo_{i}") or "0", 0, 10_000_000)
+    rango = _leer_horario_entrega(form.get(f"tarifa_desde_{i}"), form.get(f"tarifa_hasta_{i}"))
+    if not 0.5 <= km <= 50 or costo is None or minimo is None or rango is False:
+        return None
+    tarifa = {"hasta": km, "costo": costo, "minimo": minimo}
+    if rango:
+        tarifa["horario"] = rango
+    return tarifa
+
+
+# ---------------------------------------------------------------- cerrar y abrir zonas (desde la pantalla de pedidos)
+@bp.post("/zonas/cerrar/<int:num>")
+@requiere_entrar
+def cerrar_zona(negocio_id, negocio, num):
+    """Botones de la pantalla de pedidos: cerrar una zona sin hora de fin, o por una hora. Usa EXACTAMENTE la misma
+    lógica que los comandos por WhatsApp; el texto del comando se arma solo con números que ya se revisaron."""
+    if num not in negocio["zonas"]:
+        abort(404)
+    duracion = request.form.get("duracion", "")
+    if duracion not in ("", "1h"):
+        abort(400)
+    fin = ""
+    if duracion == "1h":
+        fin = f" hasta {(horario.ahora_en(negocio) + timedelta(hours=1)).strftime('%H:%M')}"
+    return _responder(dueno.manejar(negocio_id, negocio, f"cerrar zona {num}{fin}")[0].replace("*", ""))
+
+
+@bp.post("/zonas/abrir/<que>")
+@requiere_entrar
+def abrir_zona(negocio_id, negocio, que):
+    if que.isdigit() and int(que) in negocio["zonas"]:
+        comando = f"abrir zona {int(que)}"
+    elif que == "limite":
+        comando = "quitar limite"
+    else:
+        abort(404)
+    return _responder(dueno.manejar(negocio_id, negocio, comando)[0].replace("*", ""))
 
 
 # ---------------------------------------------------------------- clientes fieles (sellos, cupones, reseñas)
