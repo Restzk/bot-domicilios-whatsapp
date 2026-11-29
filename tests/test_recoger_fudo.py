@@ -55,7 +55,7 @@ class TestRecoger(unittest.TestCase):
         self.assertIn("2. 🏃 *Recoger en el local* (Calle 85 #12-34)", r)
         self.assertIn("Lo recoges en el local", hablar("fx-rec", "rc-1", ["2"]))
         r = hablar("fx-rec", "rc-1", ["1", "1", "0", "0", "Ana"])
-        self.assertIn("¿Cómo vas a pagar?", r)  # sin zona ni dirección
+        self.assertIn("¿Cómo prefieres pagar?", r)  # sin zona ni dirección
         r = hablar("fx-rec", "rc-1", ["1"])     # efectivo: se paga en el local, no se pregunta con cuánto
         self.assertIn("🏃 Lo recoges en: Calle 85 #12-34", r)
         self.assertNotIn("Domicilio (", r)
@@ -70,7 +70,7 @@ class TestRecoger(unittest.TestCase):
 
     def test_respuesta_rara_vuelve_a_preguntar(self):
         hablar("fx-rec", "rc-3", ["hola"])
-        self.assertIn("Escribe *1* para domicilio o *2*", hablar("fx-rec", "rc-3", ["7"]))
+        self.assertIn("Escribe *1* para domicilio, *2* para recoger en el local o *3*", hablar("fx-rec", "rc-3", ["7"]))
 
     def test_listo_para_recoger_avisa_al_cliente(self):
         hablar("fx-rec", "rc-4", ["hola", "2", "1", "1", "0", "0", "Ana", "1", "si"])
@@ -100,7 +100,7 @@ class TestRecoger(unittest.TestCase):
         dueno.manejar("fx-rec", self.n, f"entregado {pedido_de('rc-7')['id']}")
         r = hablar("fx-rec", "rc-7", ["hola", "repetir"])
         self.assertIn("Lo recoges en el local", r)
-        self.assertIn("¿Cómo vas a pagar?", r)
+        self.assertIn("¿Cómo prefieres pagar?", r)
 
     def test_sin_recoger_activo_no_pregunta(self):
         crear_negocio("fx-rec2", recoger={"activo": False})

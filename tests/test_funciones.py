@@ -73,7 +73,7 @@ class TestUbicacion(unittest.TestCase):
         tel = "f-ubic-dir"
         conversar(tel, ["hola", "1", "1", "0", "ana", "1"])
         r = flujo.recibir_ubicacion("don-mario", tel, "4.6", "-74.08", "Edificio Torre 3 Calle 80")
-        self.assertIn("¿Cómo vas a pagar?", r)
+        self.assertIn("¿Cómo prefieres pagar?", r)
 
     def test_ubicacion_despues_del_pedido_se_le_pasa_al_dueno(self):
         tel = "f-ubic-fin"

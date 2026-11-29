@@ -11,7 +11,7 @@ LLAVES = {"DEMO": "1", "DEMO_WOMPI_PUBLIC": "pub_test_DEMO", "DEMO_WOMPI_INTEGRI
 # categoría Hamburguesas, producto 1, una unidad, sin adiciones (0), terminar (0), "no gracias" a la bebida sugerida (2)
 # "1" = domicilio (la demo pregunta primero: ¿domicilio o recoger?)
 PRODUCTO_1 = ["hola", "1", "1", "1", "1", "0", "0", "2"]
-PEDIDO_CON_LINK = [*PRODUCTO_1, "Ana", "1", "Calle 10 #5-20", "5", "si"]  # 5 = link (1 efectivo ... 4 transferencia)  # 22.000 + 4.000
+PEDIDO_CON_LINK = [*PRODUCTO_1, "Ana", "1", "Calle 10 #5-20", "3", "si"]  # 3 = link  # 22.000 + 4.000
 
 
 class TestDemo(unittest.TestCase):
@@ -112,7 +112,7 @@ class TestDemo(unittest.TestCase):
         self.cliente(*PRODUCTO_1, "Ana", "1")
         self.c.post("/demo/ubicacion")
         self.assertIn("Ubicación recibida", self.chat("cliente")[-1]["texto"])
-        self.cliente("Casa azul", "4", "si")  # transferencia
+        self.cliente("Casa azul", "2", "si")  # transferencia
         self.c.post("/demo/comprobante")
         self.assertIn("Recibimos tu comprobante", self.chat("cliente")[-1]["texto"])
         self.assertTrue(any("Foto del comprobante" in m["texto"] for m in self.chat("dueno")))
@@ -136,7 +136,7 @@ class TestDemo(unittest.TestCase):
         for _ in range(antispam.MAX_EN_RAFAGA + 5):
             self.c.post("/demo/cliente", json={"texto": "hola"})
         chat = self.chat("cliente")
-        respuestas_del_bot = [m for m in chat if m["de"] == "bot"]
+        respuestas_del_bot = [m for m in chat if m["de"] == "bot" and not m.get("sticker")]
         avisos = [m for m in chat if m["de"] == "sistema"]
         self.assertEqual(len(respuestas_del_bot), antispam.MAX_EN_RAFAGA)  # los demás se ignoran
         self.assertEqual(len(avisos), 1)  # el aviso sale una sola vez por ráfaga, no por cada mensaje

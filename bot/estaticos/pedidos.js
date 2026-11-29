@@ -164,7 +164,8 @@
       const respuesta = await fetch(formulario.getAttribute("action"), {
         method: "POST",
         headers: { "X-Panel-Vivo": "1" },
-        body: new URLSearchParams(new FormData(formulario)),
+        // Con el botón que se tocó: un formulario puede tener dos (p. ej. "Cerrar" y "Cerrar 1 hora")
+        body: new URLSearchParams(new FormData(formulario, evento.submitter)),
       });
       if (respuesta.redirected) {
         location.reload();

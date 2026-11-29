@@ -21,6 +21,7 @@ o una cuenta de WhatsApp robada), así que por WhatsApp los comandos piden adem�
   pin 123456        abre los comandos por HORAS_DESBLOQUEO horas (el PIN lo crea: python admin.py pin <negocio>)
   bloquear          los cierra ya
 """
+import copy
 import json
 import re
 from collections import Counter
@@ -29,17 +30,21 @@ from zoneinfo import ZoneInfo
 
 from werkzeug.security import check_password_hash
 
-from . import cola, config, db, fudo, horario, notificaciones, pagos, textos, whatsapp, zonas
+from . import cola, config, db, fudo, horario, negocios, notificaciones, pagos, textos, whatsapp, zonas
 from .calculos import plata, usa_gps
 
 PIN = re.compile(r"pin ([0-9]{6,8})")
 HORAS_DESBLOQUEO = 12
 INTENTOS_MAX_PIN = 5          # en VENTANA_PIN: 6 dígitos y 5 intentos cada 15 minutos hacen inviable adivinarlo
 VENTANA_PIN = 15 * 60
-COMANDOS_SIMPLES = ("ayuda", "comandos", "pedidos", "menu", "pausa", "reanudar", "reporte", "zonas", "quitar limite")
+COMANDOS_SIMPLES = ("ayuda", "comandos", "pedidos", "menu", "pausa", "reanudar", "reporte", "zonas", "quitar limite",
+                    "zonas con horario", "abrir zonas con horario")
 HASTA = r"(?: hasta (?:las )?([0-9]{1,2}(?:[:.][0-9]{2})? *(?:am|pm|a\.? ?m\.?|p\.? ?m\.?)?))?"
-CERRAR_ZONA = re.compile(r"cerrar zona ([0-9]{1,3})" + HASTA)
-ABRIR_ZONA = re.compile(r"abrir zona ([0-9]{1,3})")
+CERRAR_ZONA = re.compile(r"cerrar zona (.{1,60}?)" + HASTA)        # por número o por nombre: "cerrar zona sucre"
+ABRIR_ZONA = re.compile(r"abrir zona (.{1,60})")
+CERRAR_CON_HORARIO = re.compile(r"cerrar zonas con horario" + HASTA)
+HORARIO_ZONA = re.compile(r"horario zona (.{1,60}?) hasta ([0-9]{1,2}[:.][0-9]{2})")
+QUITAR_HORARIO = re.compile(r"quitar horario zona (.{1,60})")
 LIMITE_KM = re.compile(r"limite ([0-9]{1,2}(?:[.,][0-9])?) ?km" + HASTA)
 RESUMEN = re.compile(r"resumen(?: (hoy|semana|mes))?")
 ACCION = re.compile(r"(pagado|rechazar|salio|listo|entregado|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})")
@@ -58,8 +63,11 @@ AYUDA = ("🔧 *Comandos del dueño*\n"
          "*reporte* - tu reporte de la semana (llega solo cada lunes)\n"
          "*pausa* / *reanudar* - dejar de tomar pedidos / volver a tomarlos\n"
          "*zonas* - ver qué zonas reciben domicilios ahora\n"
-         "*cerrar zona 3* / *abrir zona 3* - dejar de enviar a la zona 3 / volver a enviar\n"
-         "*cerrar zona 3 hasta 22:00* - se vuelve a abrir sola a esa hora\n"
+         "*cerrar zona sucre* / *abrir zona sucre* - dejar de enviar a un barrio / volver a enviar (nombre o número)\n"
+         "*cerrar zona sucre hasta 22:00* - se vuelve a abrir sola a esa hora\n"
+         "*zonas con horario* - los barrios que se cierran solos cada día y a qué hora\n"
+         "*cerrar zonas con horario* / *abrir zonas con horario* - cerrarlos todos ya / volver a abrirlos\n"
+         "*horario zona sucre hasta 21:30* / *quitar horario zona sucre* - cambiar o quitar su hora de cierre\n"
          "*limite 4 km* (o *limite 4 km hasta 23:00*) / *quitar limite* - no enviar más lejos de 4 km\n"
          "Cualquier otro mensaje lo trato como si fueras un cliente (sirve para probar el bot).")
 
@@ -116,8 +124,8 @@ def _normalizar(texto):
 def es_comando(texto):
     """True si manejar() lo trataría como comando. Sirve para pedir el PIN ANTES de ejecutar nada."""
     t = _normalizar(texto)
-    return t in COMANDOS_SIMPLES or bool(RESUMEN.fullmatch(t) or ACCION.fullmatch(t) or CERRAR_ZONA.fullmatch(t)
-                                         or ABRIR_ZONA.fullmatch(t) or LIMITE_KM.fullmatch(t))
+    return t in COMANDOS_SIMPLES or any(r.fullmatch(t) for r in (
+        RESUMEN, ACCION, CERRAR_ZONA, ABRIR_ZONA, LIMITE_KM, CERRAR_CON_HORARIO, HORARIO_ZONA, QUITAR_HORARIO))
 
 
 def manejar(negocio_id, negocio, texto, ahora=None):
@@ -175,15 +183,78 @@ def _hasta(texto, negocio, ahora):
     return (hasta, None) if hasta else (None, "No entendí la hora. Escríbela así: *22:00* o *10 pm*.")
 
 
+def _zona_por_texto(negocio, texto):
+    """(número, None) o (None, mensaje). Acepta el número o el nombre del barrio ("sucre", "san fer"). Si el nombre
+    coincide con varios, se le muestran para que escriba el exacto (nunca se cierra uno al azar)."""
+    texto = texto.strip()
+    if texto.isdigit():
+        num = int(texto)
+        return (num, None) if num in negocio["zonas"] else (None, f"No hay zona {num}. Escribe *zonas* para verlas.")
+    encontradas = zonas.buscar(negocio, texto)
+    if len(encontradas) == 1:
+        return encontradas[0], None
+    if encontradas:
+        opciones = "\n".join(f"  {n}. {negocio['zonas'][n]['nombre']}" for n in encontradas[:8])
+        return None, f"Hay varios barrios con «{texto}». Escribe el número o el nombre completo:\n{opciones}"
+    cerca = zonas.parecidas(negocio, texto)
+    sugerencia = f" ¿Quisiste decir *{negocio['zonas'][cerca[0]]['nombre']}*?" if cerca else ""
+    return None, f"No encontré el barrio «{texto}».{sugerencia}"
+
+
+def _zonas_con_horario(negocio):
+    filas = [f"  {z['nombre']}: hasta las {z['horario'][1]}" for _, z in zonas.ordenadas(negocio) if z.get("horario")]
+    if not filas:
+        return "Ningún barrio tiene hora de cierre propia."
+    return ("🕘 *Barrios que se cierran solos cada día*\n" + "\n".join(filas)
+            + "\n\nPara cambiar uno: *horario zona sucre hasta 21:30*")
+
+
 def _comando_de_zonas(negocio_id, negocio, t, ahora=None):
     """cerrar zona / abrir zona / limite km / quitar limite / zonas. None si no es uno de esos."""
     if t == "zonas":
         return estado_zonas(negocio_id, negocio, ahora)
+    if t == "zonas con horario":
+        return _zonas_con_horario(negocio)
+    m = CERRAR_CON_HORARIO.fullmatch(t)
+    if m:
+        hasta, error = _hasta(m.group(1), negocio, ahora)
+        if error:
+            return error
+        con_horario = [num for num, z in negocio["zonas"].items() if z.get("horario")]
+        for num in con_horario:
+            db.cerrar(negocio_id, f"zona:{num}", hasta_utc=hasta)
+        cuando = f" hasta las {textos.hora_local(negocio, hasta)}" if hasta else ". Escribe *abrir zonas con horario* para volver"
+        return f"🚫 Listo: cerré los {len(con_horario)} barrios con horario{cuando}."
+    if t == "abrir zonas con horario":
+        con_horario = [num for num, z in negocio["zonas"].items() if z.get("horario")]
+        for num in con_horario:
+            db.abrir(negocio_id, f"zona:{num}")
+        return f"✅ Listo: abrí los {len(con_horario)} barrios con horario (igual se cierran solos a su hora)."
+    m = HORARIO_ZONA.fullmatch(t) or QUITAR_HORARIO.fullmatch(t)
+    if m:
+        num, error = _zona_por_texto(negocio, m.group(1))
+        if error:
+            return error
+        hora = m.group(2).replace(".", ":") if m.re is HORARIO_ZONA else None
+        if hora and not re.fullmatch(r"([01]?[0-9]|2[0-3]):[0-5][0-9]", hora):
+            return "No entendí la hora. Escríbela así: *21:30*."
+        negocios.refrescar()  # la copia más nueva: así no se deshace un cambio hecho en el panel
+        nuevo = copy.deepcopy(config.NEGOCIOS.get(negocio_id, negocio))
+        if num not in nuevo["zonas"]:
+            return "Ese barrio ya no existe. Escribe *zonas* para ver la lista."
+        if hora:
+            nuevo["zonas"][num]["horario"] = ("00:00", hora.zfill(5))
+        else:
+            nuevo["zonas"][num].pop("horario", None)
+        negocios.guardar(negocio_id, nuevo)
+        nombre = negocio["zonas"][num]["nombre"]
+        return (f"🕘 Listo: *{nombre}* se cierra sola todos los días a las {hora.zfill(5)}." if hora
+                else f"✅ Listo: *{nombre}* ya no tiene hora de cierre (sigue el horario del local).")
     m = CERRAR_ZONA.fullmatch(t)
     if m:
-        num = int(m.group(1))
-        if num not in negocio["zonas"]:
-            return f"No hay zona {num}. Escribe *zonas* para ver los números."
+        num, error = _zona_por_texto(negocio, m.group(1))
+        if error:
+            return error
         hasta, error = _hasta(m.group(2), negocio, ahora)
         if error:
             return error
@@ -192,9 +263,9 @@ def _comando_de_zonas(negocio_id, negocio, t, ahora=None):
         return f"🚫 Listo: no envío a *{negocio['zonas'][num]['nombre']}*{cuando}."
     m = ABRIR_ZONA.fullmatch(t)
     if m:
-        num = int(m.group(1))
-        if num not in negocio["zonas"]:
-            return f"No hay zona {num}. Escribe *zonas* para ver los números."
+        num, error = _zona_por_texto(negocio, m.group(1))
+        if error:
+            return error
         db.abrir(negocio_id, f"zona:{num}")
         return f"✅ Listo: vuelvo a enviar a *{negocio['zonas'][num]['nombre']}* (según su horario)."
     m = LIMITE_KM.fullmatch(t)
@@ -221,9 +292,14 @@ def estado_zonas(negocio_id, negocio, ahora=None):
     ahora = ahora or horario.ahora_en(negocio)
     cierres = db.cierres_vigentes(negocio_id)
     lineas = ["📍 *Zonas ahora*"]
-    for num, z in negocio["zonas"].items():
+    cerradas = 0
+    for num, z in zonas.ordenadas(negocio):
         abierta, motivo = zonas.disponible(negocio_id, negocio, num, ahora, cierres=cierres)
-        lineas.append(f"{num}. {z['nombre']}: " + ("✅ abierta" if abierta else f"🚫 {motivo}"))
+        cerradas += not abierta
+        if not zonas.muchas(negocio) or not abierta:  # con muchos barrios, solo los que NO reciben (si no, es eterno)
+            lineas.append(f"{num}. {z['nombre']}: " + ("✅ abierta" if abierta else f"🚫 {motivo}"))
+    if zonas.muchas(negocio):
+        lineas.insert(1, f"✅ {len(negocio['zonas']) - cerradas} barrios abiertos · 🚫 {cerradas} sin servicio ahora:")
     if usa_gps(negocio):
         tramos = ", ".join(f"hasta {zonas.km_texto(t['hasta'])} {plata(t['costo'])}"
                            for t in sorted(negocio["tarifas_km"], key=lambda t: t["hasta"]))
@@ -318,7 +394,7 @@ def _salio(negocio_id, negocio, pedido):
                                       f"{cobro}")])
     cobro = _cobro_al_salir(pedido)
     return (f"🛵 Pedido #{pedido_id} en camino. Ya le avisé al cliente.",
-            [(pedido["telefono"], f"🛵 ¡Tu pedido va en camino! Llega en unos minutos.{cobro}")])
+            [(pedido["telefono"], f"🛵 ¡Tu pedido va en camino! En unos minutos lo tienes en la puerta.{cobro}")])
 
 
 def _cobro_al_salir(pedido):

@@ -18,7 +18,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from . import config, db, fudo, horario, notificaciones, pagos, textos, zonas
+from . import config, db, fudo, horario, notificaciones, pagos, textos, whatsapp, zonas
 from .calculos import (POR_GPS, distancia_km, domicilio, extras_elegidos, items_del_carrito, leer_ubicacion,
                        leer_valor, plata, subtotal, total, usa_gps, zona_de)
 
@@ -36,6 +36,8 @@ MAX_DIAS_PROGRAMADO = 2       # y como mucho para pasado mañana
 RESPUESTA_SI = re.compile(r"s|s[ií]+p?|ok|okey|dale|listo|confirmo|claro")
 RESPUESTA_NO = re.compile(r"no+|n|cancelar")
 # Lo que devuelve WhatsApp cuando el cliente toca una opción de una lista (ver textos.menu_cliente)
+# Lo que llega al tocar un barrio ("lista:zona:12"), un grupo de letras ("lista:barrios:3") o su página siguiente
+ZONA_DE_LISTA = re.compile(r"lista:(zona|barrios)(?::([0-9]{1,4}))?(?::([0-9]{1,3}))?")
 OPCION_DE_LISTA = re.compile(r"lista:(producto|productos|categoria|categorias|terminar)(?::([0-9]{1,4}))?(?::([0-9]{1,4}))?")
 # Toques en la lista de adiciones (ver textos.texto_adiciones). Llevan el número del producto: así un toque en una
 # lista vieja (de otro producto) no marca por error una adición del producto actual
@@ -140,7 +142,7 @@ def _elegir_producto(negocio_id, negocio, n, s):
                 "Escribe otro número, o *0* para terminar."), s
     s["producto"] = n
     s["estado"] = "CANTIDAD"
-    return f"¿Cuántas unidades de *{negocio['menu'][n]['nombre']}* quieres?", s
+    return f"¡Buena elección! 😋 ¿Cuántas unidades de *{negocio['menu'][n]['nombre']}* quieres?", s
 
 
 def _agregado(negocio_id, negocio, s):
@@ -148,10 +150,11 @@ def _agregado(negocio_id, negocio, s):
     s["estado"] = "MENU"
     if textos.usa_categorias(negocio):  # vuelve a las categorías para que siga eligiendo
         s.pop("categoria", None)
-        return "✅ Agregado. ¿Algo más? Elige otra categoría, o *0* para terminar.\n\n" + _menu(negocio_id, negocio, s), s
+        return ("✅ ¡Agregado! ¿Te provoca algo más? Elige otra categoría, o escribe *0* si ya es todo.\n\n"
+                + _menu(negocio_id, negocio, s)), s
     return _menu(negocio_id, negocio, s).con_texto(
-        "✅ Agregado. ¿Algo más? Escribe otro número, o *0* para terminar el pedido.",
-        "✅ Agregado. ¿Algo más? Toca *Ver menú* para agregar otro producto o terminar tu pedido."), s
+        "✅ ¡Agregado! ¿Te provoca algo más? Escribe otro número, o *0* si ya es todo.",
+        "✅ ¡Agregado! ¿Te provoca algo más? Toca *Ver menú* para sumar otra cosa o terminar tu pedido."), s
 
 
 def sugerencias_del_negocio(negocio):
@@ -202,10 +205,11 @@ def ofrece_recoger(negocio):
 def texto_tipo_de_pedido(negocio):
     recoger = negocio.get("recoger") or {}
     donde = f" ({recoger['direccion']})" if recoger.get("direccion") else ""
-    return ("¿Cómo quieres tu pedido?\n\n"
+    return ("¿Te lo llevamos a la casa o prefieres pasar por él?\n\n"
             "1. 🛵 *Domicilio*: te lo llevamos\n"
-            f"2. 🏃 *Recoger en el local*{donde}: sin costo de domicilio\n\n"
-            "Escribe *1* o *2*.")
+            f"2. 🏃 *Recoger en el local*{donde}: sin costo de domicilio\n"
+            "3. 👤 *Hablar con un asesor*\n\n"
+            "Escribe *1*, *2* o *3*.")
 
 
 def _texto_zonas(negocio_id, negocio, ahora=None):
@@ -221,6 +225,23 @@ def _momento_de_entrega(negocio, s, ahora=None):
     return ahora
 
 
+def _elegir_zona(negocio_id, negocio, n, ahora, s):
+    """El cliente eligió el barrio n (escribiendo el número o el nombre, o tocándolo en la lista)."""
+    zona = negocio["zonas"][n]
+    abierta, motivo = zonas.disponible(negocio_id, negocio, n, ahora)
+    if not abierta:
+        return f"😔 {zona['nombre']}: {motivo}.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
+    sub = subtotal(negocio, s)
+    if sub < zona["minimo"]:
+        return (f"Para {zona['nombre']} el pedido mínimo es {plata(zona['minimo'])} y llevas {plata(sub)}.\n"
+                f"Elige otra zona, o escribe *agregar* para sumar más productos."), s
+    s["zona"] = n
+    s["estado"] = "DIRECCION"
+    nota = f"\nℹ️ {zona['nota']}" if zona.get("nota") else ""
+    return (f"¡Claro! Entregamos en {zona['nombre']} 🛵 El domicilio es de {plata(zona['costo'])}.{nota}\n"
+            "¿Me compartes tu dirección? (calle, número y alguna referencia)"), s
+
+
 def _pedir_datos(negocio_id, negocio, s):
     """Después de elegir los productos: el nombre (o lo que sigue, si ya lo dio)."""
     if "nombre" in s:  # volvió a agregar productos, o repitió un pedido: ya tenemos su nombre
@@ -229,7 +250,7 @@ def _pedir_datos(negocio_id, negocio, s):
         s["estado"] = "ZONA"
         return _texto_zonas(negocio_id, negocio), s
     s["estado"] = "NOMBRE"
-    return "Perfecto. ¿A nombre de quién es el pedido?", s
+    return "¡Perfecto! ¿A nombre de quién va el pedido?", s
 
 
 def _ir_a_pago(negocio_id, negocio, telefono, s):
@@ -647,12 +668,17 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             extra += ("🔁 Escribe *repetir* para pedir lo mismo de la última vez:\n"
                       + _texto_carrito(negocio, {**nueva, **repeticion}) + "\n\n")
         # El aviso de tratamiento de datos (Ley 1581) va al inicio de cada conversación
-        bienvenida = (f"¡Hola! 👋 Bienvenido a {negocio['nombre']}.\n\n{textos.texto_aviso_privacidad(negocio)}"
-                      "👤 Escribe *asesor* para hablar con una persona.\n\n" + extra)
-        if ofrece_recoger(negocio):  # primero: ¿domicilio o recoger?
+        bienvenida = (f"¡Hola! 👋 Bienvenido a *{negocio['nombre']}*, qué gusto que nos escribas.\n\n"
+                      f"{textos.texto_aviso_privacidad(negocio)}"
+                      "👤 Si en algún momento prefieres que te atienda alguien del equipo, escribe *asesor*.\n\n"
+                      + extra)
+        if ofrece_recoger(negocio):  # primero: ¿domicilio o recoger? (o hablar con un asesor)
             nueva["estado"] = "TIPO"
-            return bienvenida + texto_tipo_de_pedido(negocio), nueva
-        return bienvenida + _menu(negocio_id, negocio), nueva
+            saludo = bienvenida + texto_tipo_de_pedido(negocio)
+        else:
+            saludo = bienvenida + _menu(negocio_id, negocio)
+        # El sticker de bienvenida (si el restaurante puso uno) sale antes del saludo
+        return whatsapp.con_sticker(saludo, negocio.get("sticker")), nueva
 
     cambio = _ajustar_a_cambios_del_menu(negocio_id, negocio, s)
     if cambio:
@@ -665,6 +691,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     elegida = OPCION_DE_LISTA.fullmatch(t)
     if elegida:
         return _opcion_de_lista(negocio_id, negocio, elegida, estado, s)
+    if estado != "ZONA" and ZONA_DE_LISTA.fullmatch(t):  # una lista de barrios vieja del chat
+        return "Esa lista ya pasó 🙂 Responde a la última pregunta, o escribe *hola* para empezar de nuevo.", s
 
     if estado == "TIPO":
         if t in ("repetir", "lo de siempre", "lo mismo"):
@@ -675,8 +703,11 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return "🏃 ¡Listo! Lo recoges en el local, sin costo de domicilio.\n\n" + _menu(negocio_id, negocio, s), s
         if n == 1 or t in ("domicilio", "a domicilio"):
             s["estado"] = "MENU"
-            return "🛵 ¡Listo! Te lo llevamos.\n\n" + _menu(negocio_id, negocio, s), s
-        return "Escribe *1* para domicilio o *2* para recoger en el local.\n\n" + texto_tipo_de_pedido(negocio), s
+            return "🛵 ¡Listo, te lo llevamos! Mira lo que tenemos:\n\n" + _menu(negocio_id, negocio, s), s
+        if n == 3:  # hablar con un asesor (escribir "asesor" también funciona en cualquier momento)
+            return _pedir_persona(negocio_id, negocio, telefono, ahora, s)
+        return ("Escribe *1* para domicilio, *2* para recoger en el local o *3* para hablar con un asesor.\n\n"
+                + texto_tipo_de_pedido(negocio)), s
 
     if estado == "MENU":
         if t in ("repetir", "lo de siempre", "lo mismo"):
@@ -692,7 +723,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                 if n is not None and 1 <= n <= len(grupos):
                     s["categoria"] = grupos[n - 1]
                     return _menu(negocio_id, negocio, s), s
-                return ("No entendí 😅. Escribe el número de una categoría, o *0* para terminar.\n\n"
+                return ("Uy, No entendí 😅 Escríbeme el número de una categoría, o *0* si ya terminaste.\n\n"
                         + _menu(negocio_id, negocio, s)), s
         if n in negocio["menu"]:
             categoria = s.get("categoria")
@@ -702,7 +733,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                 return (f"😅 El {n} no está en *{categoria}*. Escribe un número de esta lista, o *volver* para ver "
                         "las categorías.\n\n" + _menu(negocio_id, negocio, s)), s
             return _elegir_producto(negocio_id, negocio, n, s)
-        return ("No entendí 😅. Escribe el número de un producto, o *0* para terminar.\n\n"
+        return ("Uy, No entendí 😅 Escríbeme el número de un producto, o *0* si ya terminaste.\n\n"
                 + _menu(negocio_id, negocio, s)), s
 
     if estado == "CANTIDAD":
@@ -765,9 +796,9 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         s["nombre"] = nombre.title()
         if s.get("recoger"):
             respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
-            return f"Gracias, {s['nombre']}.\n\n" + respuesta, s
+            return f"¡Mucho gusto, {s['nombre']}! 😊\n\n" + respuesta, s
         s["estado"] = "ZONA"
-        return f"Gracias, {s['nombre']}.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
+        return f"¡Mucho gusto, {s['nombre']}! 😊\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
 
     if estado == "ZONA":
         if t in ("agregar", "mas", "más"):  # volver a sumar productos
@@ -779,18 +810,32 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             s.pop("zona", None)
             respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
             return "🏃 ¡Listo! Lo recoges en el local, sin domicilio.\n\n" + respuesta, s
+        toque_zona = ZONA_DE_LISTA.fullmatch(t)
+        if toque_zona:  # tocó un barrio, un grupo de letras ("Ver barrios") o "Ver más"
+            que, a, b = toque_zona.groups()
+            if que == "zona" and a and int(a) in negocio["zonas"]:
+                return _elegir_zona(negocio_id, negocio, int(a), ahora, s)
+            if que == "barrios" and a:
+                lista = zonas.lista_de_grupo(negocio_id, negocio, int(a), ahora, int(b or 1))
+                if lista is not None:
+                    return lista, s
+            return _texto_zonas(negocio_id, negocio, ahora), s
         if n in negocio["zonas"]:
-            zona = negocio["zonas"][n]
-            abierta, motivo = zonas.disponible(negocio_id, negocio, n, ahora)
-            if not abierta:
-                return f"😔 {zona['nombre']}: {motivo}.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
-            sub = subtotal(negocio, s)
-            if sub < zona["minimo"]:
-                return (f"Para {zona['nombre']} el pedido mínimo es {plata(zona['minimo'])} y llevas {plata(sub)}.\n"
-                        f"Elige otra zona, o escribe *agregar* para sumar más productos."), s
-            s["zona"] = n
-            s["estado"] = "DIRECCION"
-            return f"Entregamos en {zona['nombre']} 👍 ¿Cuál es tu dirección? (calle, número y alguna referencia)", s
+            return _elegir_zona(negocio_id, negocio, n, ahora, s)
+        if n is None and zonas.muchas(negocio):  # escribió (parte de) el nombre de su barrio
+            encontradas = zonas.buscar(negocio, texto)
+            if len(encontradas) == 1:
+                return _elegir_zona(negocio_id, negocio, encontradas[0], ahora, s)
+            escrito = " ".join(texto.split())[:40]
+            if encontradas:
+                return zonas.lista_de_barrios(negocio_id, negocio, encontradas, ahora,
+                                              f"🔎 Encontré {len(encontradas)} barrios con «{escrito}»:"), s
+            cerca = zonas.parecidas(negocio, texto)
+            if cerca:
+                return zonas.lista_de_barrios(negocio_id, negocio, cerca, ahora,
+                                              f"🔎 No encontré «{escrito}». ¿Es alguno de estos?"), s
+            return (f"😕 No encontré el barrio «{escrito}». Revisa cómo se escribe, o toca *Ver barrios*.\n\n"
+                    + _texto_zonas(negocio_id, negocio, ahora)), s
         return "No entendí la zona.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
 
     if estado == "MISMA_DIRECCION":
@@ -822,7 +867,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             s["pago"] = metodos[n - 1]
             if s["pago"] == "efectivo" and not s.get("recoger"):
                 s["estado"] = "EFECTIVO"
-                return (f"El total es {plata(total(negocio, s))}. ¿Con cuánto vas a pagar? "
+                return (f"El total es {plata(total(negocio, s))}. ¿Con cuánto vas a pagar? Así el domiciliario "
+                        "lleva tu cambio listo 😉 "
                         f"Así te llevamos el cambio. Escribe el valor, o *exacto*."), s
             s["estado"] = "CONFIRMAR"
             return _resumen(negocio_id, negocio, s), s
@@ -936,7 +982,7 @@ def _confirmar(negocio_id, negocio, telefono, texto, t, n, ahora, s):
             fudo.programar_envio(negocio_id, s["pedido_id"])
         return textos.texto_confirmacion(negocio, s), s
     if RESPUESTA_NO.fullmatch(t):
-        return "Pedido cancelado. Escribe *hola* para empezar de nuevo.", None
+        return "Listo, cancelé tu pedido. Cuando quieras pedir otra vez, escríbeme *hola* 👋", None
     nota = " ".join(texto.split())
     if len(nota) >= 3 and n is None:  # cualquier otro texto es una nota para la cocina
         if len(nota) > MAX_NOTAS:

@@ -8,6 +8,25 @@
 
 <div class="tarjeta no-imprimir">
   <h2>📍 Zonas de entrega ahora</h2>
+  {% if estado_zonas.muchas %}
+  {# Con muchos barrios: solo los que no reciben pedidos ahora, y una lista para cerrar cualquiera #}
+  <table class="responsiva">
+    {% for z in estado_zonas.zonas if not z.abierta %}
+    <tr>
+      <td><strong>{{ z.nombre }}</strong><br><span class="alerta-fudo">🚫 {{ z.motivo }}</span></td>
+      <td>{% if z.cerrada_a_mano %}<form method="post" action="{{ url_for('panel.abrir_zona', que=z.num) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="principal">Abrir</button></form>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td class="suave">✅ Todos los barrios están recibiendo pedidos.</td></tr>
+    {% endfor %}
+  </table>
+  <form method="post" action="{{ url_for('panel.cerrar_zona_elegida') }}" class="fila" style="margin-top:8px;align-items:center">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="num" aria-label="Barrio a cerrar">{% for z in estado_zonas.orden %}<option value="{{ z.num }}">{{ z.nombre }}</option>{% endfor %}</select>
+    <button class="peligro" name="duracion" value="1h">Cerrar 1 hora</button>
+    <button class="peligro" name="duracion" value="">Cerrar</button>
+  </form>
+  {% else %}
   <table class="responsiva">
     {% for z in estado_zonas.zonas %}
     <tr>
@@ -23,6 +42,7 @@
     </tr>
     {% endfor %}
   </table>
+  {% endif %}
   {% if estado_zonas.limite %}
   <div class="fila" style="justify-content:space-between;align-items:center;margin-top:8px">
     <span class="alerta-fudo">📏 Solo se envía hasta {{ estado_zonas.limite.valor }} km{% if estado_zonas.limite.hasta %} (hasta las {{ hora_local(negocio, estado_zonas.limite.hasta) }}){% endif %}</span>

@@ -13,6 +13,7 @@
     <p><label>Tiempo de entrega que se le promete al cliente<br><input type="text" name="tiempo_entrega" value="{{ negocio.tiempo_entrega or config_tiempo }}" maxlength="30" placeholder="40 minutos"></label></p>
     <p><label>Nombre de la plantilla de aviso aprobada en Meta<br><input type="text" name="plantilla_aviso" value="{{ negocio.plantilla_aviso or '' }}" placeholder="aviso_pedido"></label></p>
     <p><label>Link a la política de tratamiento de datos (Ley 1581)<br><input type="text" name="politica_datos" value="{{ negocio.politica_datos or '' }}" placeholder="https://..."></label></p>
+    <p><label>Sticker de bienvenida (opcional): link https a una imagen .webp de 512×512 (máximo 100 KB), o el id que da Meta<br><input type="text" name="sticker" value="{{ negocio.sticker or '' }}" maxlength="320" placeholder="https://.../sticker.webp"></label></p>
   </div>
 
   {% set recoger = negocio.recoger or {} %}
@@ -69,7 +70,7 @@
     <h2>Zonas de entrega (por barrio)</h2>
     <p class="suave">El horario de entrega es opcional: si lo llenas, a esa zona solo se envía en ese rango (ej: 11:00 a 21:00). Vacío = a toda hora en que el local esté abierto. Para cerrar una zona por un rato, usa la pantalla de <strong>Pedidos</strong> o escribe <em>cerrar zona 3</em>.</p>
     <table class="responsiva">
-      <thead><tr><th>#</th><th>Zona</th><th>Domicilio</th><th>Pedido mínimo</th><th>Entrega desde</th><th>Hasta</th><th>Borrar</th></tr></thead>
+      <thead><tr><th>#</th><th>Zona</th><th>Domicilio</th><th>Pedido mínimo</th><th>Entrega desde</th><th>Hasta</th><th>Nota para el cliente</th><th>Borrar</th></tr></thead>
       {% for num, z in negocio.zonas.items() %}
       <tr>
         <td><strong>{{ num }}</strong></td>
@@ -78,6 +79,7 @@
         <td><input type="text" name="zona_minimo_{{ num }}" value="{{ z.minimo }}" inputmode="numeric" required></td>
         <td><input type="time" name="zona_desde_{{ num }}" value="{{ z.horario[0] if z.horario else '' }}" aria-label="Entrega desde, zona {{ num }}"></td>
         <td><input type="time" name="zona_hasta_{{ num }}" value="{{ z.horario[1] if z.horario else '' }}" aria-label="Entrega hasta, zona {{ num }}"></td>
+        <td><input type="text" name="zona_nota_{{ num }}" value="{{ z.nota or '' }}" maxlength="80" placeholder="Opcional" aria-label="Nota de la zona {{ num }}"></td>
         <td><label><input type="checkbox" name="zona_borrar_{{ num }}"> borrar</label></td>
       </tr>
       {% endfor %}
@@ -88,6 +90,7 @@
         <td><input type="text" name="zona_minimo_nueva" placeholder="Mínimo" inputmode="numeric"></td>
         <td><input type="time" name="zona_desde_nueva" aria-label="Entrega desde, zona nueva"></td>
         <td><input type="time" name="zona_hasta_nueva" aria-label="Entrega hasta, zona nueva"></td>
+        <td><input type="text" name="zona_nota_nueva" maxlength="80" placeholder="Opcional" aria-label="Nota de la zona nueva"></td>
         <td></td>
       </tr>
     </table>

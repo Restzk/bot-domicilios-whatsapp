@@ -50,6 +50,27 @@ class ConLista(str):
         return ConLista(texto, cuerpo, self.filas, self.boton)
 
 
+# Un sticker es el id de un archivo ya subido a Meta (solo números) o un link https a una imagen .webp
+# (WhatsApp exige .webp de 512×512 px: hasta 100 KB si es quieto, 500 KB si es animado)
+STICKER = re.compile(r"[0-9]{5,25}|https://[^\s<>\"']{4,300}\.webp")
+
+
+class ConSticker(str):
+    """Un mensaje que va precedido de un sticker (el saludo). Sigue siendo el mismo texto: si el sticker no se puede
+    mandar, el mensaje llega igual. "base" es el mensaje de verdad (puede ser una ConLista)."""
+
+    def __new__(cls, base, sticker):
+        mensaje = super().__new__(cls, str(base))
+        mensaje.base = base
+        mensaje.sticker = sticker
+        return mensaje
+
+
+def con_sticker(mensaje, sticker):
+    """El mensaje con su sticker delante, solo si el sticker tiene un formato válido (si no, el mensaje tal cual)."""
+    return ConSticker(mensaje, sticker) if sticker and STICKER.fullmatch(str(sticker)) else mensaje
+
+
 def negocio_por_phone_id(phone_id):
     """Cada negocio tiene su propio número de WhatsApp. Meta nos dice cuál recibió el mensaje."""
     if not phone_id:
@@ -110,7 +131,12 @@ def _mandar(phone_id, to, contenido):
 
 def enviar(phone_id, to, texto):
     """Manda un mensaje desde el número del negocio (phone_id) a una persona (to).
-    Si trae lista para tocar la manda así; si Meta no la acepta, manda el texto con las opciones numeradas."""
+    Si trae lista para tocar la manda así; si Meta no la acepta, manda el texto con las opciones numeradas.
+    Si trae sticker (el saludo), primero va el sticker; si el sticker falla, el texto sale igual."""
+    if isinstance(texto, ConSticker):
+        clave = "id" if texto.sticker.isdigit() else "link"
+        _mandar(phone_id, to, {"type": "sticker", "sticker": {clave: texto.sticker}})
+        texto = texto.base
     if isinstance(texto, ConLista) and _enviar_lista(phone_id, to, texto):
         return True
     return _mandar(phone_id, to, {"type": "text", "text": {"body": str(texto)}})

@@ -133,7 +133,7 @@ class TestSesiones(unittest.TestCase):
 
     def test_cancelar_borra_la_sesion(self):
         conversar("t-cancela", ["hola", "1", "2", "0", "ana", "1", "Calle 10 #5-20", "1", "exacto"])
-        self.assertIn("cancelado", conversar("t-cancela", ["no"]))
+        self.assertIn("cancelé tu pedido", conversar("t-cancela", ["no"]))
         self.assertIsNone(db.cargar_sesion("don-mario", "t-cancela"))
 
 

@@ -66,6 +66,7 @@ def negocio_demo():
         "telefono_local": "3000000000",
         "plantilla_aviso": None,
         "plantilla_idioma": "es",
+        "sticker": "https://ejemplo.com/sticker-de-bienvenida.webp",  # de ejemplo: la demo no lo descarga
         "zona_horaria": "America/Bogota",
         "politica_datos": None,
         "prefijo_env": "DEMO",
@@ -123,8 +124,6 @@ def negocio_demo():
         "fudo": {"activo": True, "enviar_efectivo": False, "producto_domicilio": "9999"},
         "pagos": {
             "efectivo": True,
-            "tarjeta_entrega": True,  # el domiciliario lleva datáfono: sin comisión en línea
-            "qr_entrega": True,       # QR o llave Bre-B al recibir
             "transferencia": "Nequi 300 000 0000 a nombre de La Esquina (cuenta de ejemplo)",
             "link": {"minutos_expira": 30},
         },
@@ -133,6 +132,12 @@ def negocio_demo():
 
 # ---------------------------------------------------------------- buzón (reemplaza a WhatsApp)
 def _guardar(chat, de, texto):
+    # El sticker de bienvenida: en WhatsApp sale como imagen antes del saludo; aquí, como una burbuja que lo indica
+    if isinstance(texto, whatsapp.ConSticker):
+        _guardar(chat, de, "🧸 [Aquí llega el sticker de bienvenida del restaurante]")
+        with _candado:
+            _buzon[-1]["sticker"] = True
+        texto = texto.base
     # Igual que en WhatsApp real: si trae lista para tocar se ve el cuerpo con su botón; si no, el texto numerado
     filas = texto.filas if isinstance(texto, whatsapp.ConLista) else None
     boton = texto.boton if filas else None

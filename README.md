@@ -44,6 +44,10 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
   | `zonas` | qué zonas reciben domicilios ahora y por qué no las que no |
   | `cerrar zona 3` / `abrir zona 3` | dejar de enviar a la zona 3 / volver a enviar (`cerrar zona 3 hasta 22:00` se abre sola) |
   | `limite 4 km` / `quitar limite` | no enviar más lejos de 4 km del local (también `limite 4 km hasta 23:00`) |
+  | `cerrar zona sucre` / `abrir zona sucre` | igual que con el número, pero por nombre de barrio (si hay varios parecidos, pregunta cuál) |
+  | `zonas con horario` | los barrios que se cierran solos cada día y a qué hora |
+  | `cerrar zonas con horario` / `abrir zonas con horario` | cerrarlos todos ya / volver a abrirlos |
+  | `horario zona sucre hasta 21:30` / `quitar horario zona sucre` | cambiar o quitar la hora en que un barrio se cierra solo |
   | `pausa` / `reanudar` | dejar de tomar pedidos nuevos / volver a tomarlos |
   | `ayuda` | la lista de comandos |
 - 🛵 Aviso inmediato al dueño de cada pedido nuevo, pago confirmado o alerta (con plantilla de Meta como
@@ -57,6 +61,17 @@ Un mismo servidor atiende a varios restaurantes, cada uno con su propio número 
   `borrar mis datos`, que anonimiza los pedidos del cliente sin alterar las ventas del resumen.
 - ⚡ Cola en segundo plano: el servidor le responde a Meta al instante y procesa los mensajes de cada
   cliente en orden.
+
+### Barrios, sticker, asesor y tono
+
+- 🔎 **Buscador de barrios**: con más de 10 zonas no se manda la lista entera. El cliente escribe el nombre o una parte
+  (*san fer*), sin importar tildes ni mayúsculas, o toca **Ver barrios** para verlos por letra (A – B, C, …) en orden
+  alfabético. Si escribe mal, el bot sugiere los parecidos. Cada barrio puede tener una **nota** para el cliente
+  (ej: "algunas direcciones pagan $3.000") y una hora en que se cierra solo todos los días.
+- 🧸 **Sticker de bienvenida** (panel > Negocio): un link https a un `.webp` de 512×512 (o el id que da Meta). Sale antes
+  del saludo; si falla, el saludo llega igual.
+- 👤 **Asesor** al inicio (opción 3 de "¿domicilio o recoger?") y al final (en el mensaje de confirmación).
+- 💬 **Tono cercano**: los mensajes hablan como alguien del restaurante, sin decir que es una persona.
 
 ### Domicilio por distancia y cierre de zonas
 

@@ -94,7 +94,7 @@ class TestPorDistancia(unittest.TestCase):
     def test_si_whatsapp_manda_la_direccion_salta_a_pagar(self):
         hablar("fz-gps", "gp-2", HASTA_ZONA)
         r = ubicacion("fz-gps", "gp-2", CERCA, "Edificio Torre 5, Calle 45 #12-30")
-        self.assertIn("¿Cómo vas a pagar?", r)
+        self.assertIn("¿Cómo prefieres pagar?", r)
 
     def test_fuera_de_cobertura(self):
         hablar("fz-gps", "gp-3", HASTA_ZONA)

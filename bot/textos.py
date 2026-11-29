@@ -152,7 +152,7 @@ def texto_persona(negocio, abierto, pidiendo):
 
 
 def texto_pagos(negocio):
-    lineas = ["💳 ¿Cómo vas a pagar?", ""]
+    lineas = ["💳 ¿Cómo prefieres pagar?", ""]
     for i, m in enumerate(pagos.metodos_pago(negocio), start=1):
         lineas.append(f"{i}. {config.NOMBRE_PAGO[m]}")
     lineas += ["", "Escribe el *número* de la opción."]
@@ -257,7 +257,7 @@ def texto_resumen(negocio, s, hay_cupones=False):
         lineas.append(f"📝 Nota: {s['notas']}")
     lineas += [
         "",
-        "¿Confirmas? Responde *SI* o *NO*.",
+        "¿Te lo confirmo así? Responde *SI* para enviarlo a la cocina, o *NO* si prefieres cancelarlo.",
         "Si quieres, antes escribe una nota para la cocina (ej: _sin cebolla_)." if not s.get("notas")
         else "Para cambiar la nota, escribe la nueva.",
     ]
@@ -314,19 +314,21 @@ def tiempo_entrega(negocio):
 
 def texto_confirmacion(negocio, s):
     valor = plata(total(negocio, s))
-    seguimiento = "\n\n📦 Escribe *estado* cuando quieras para ver cómo va tu pedido."
+    seguimiento = ("\n\n📦 Escribe *estado* cuando quieras para ver cómo va tu pedido."
+                   "\n👤 ¿Necesitas algo? Escribe *asesor* y te atiende una persona.")
     if s.get("para"):  # sin punto final: la hora ya termina en "p. m."
         cuando = f"⏰ Lo tendremos listo para el *{hora_local(negocio, s['para'])}*"
     elif s.get("recoger"):
         cuando = (f"Estará listo en unos {tiempo_recoger(negocio)} en {direccion_local(negocio)}. "
                   "Te avisamos por aquí cuando puedas pasar por él.")
     else:
-        cuando = f"Llegará en aproximadamente {tiempo_entrega(negocio)}."
+        cuando = f"Te llega en unos {tiempo_entrega(negocio)}."
     if s["pago"] in config.AL_RECIBIR:
         al = "al recogerlo" if s.get("recoger") else "al recibirlo"
         como = "en efectivo" if s["pago"] == "efectivo" else config.COMO_PAGA[s["pago"]].split(" (")[0]
         aviso = f"\n{config.AVISO_TARJETA}" if s["pago"] == "tarjeta_entrega" else ""
-        return f"🎉 ¡Pedido confirmado! {cuando}\nPagas {valor} {como} {al}.{aviso}{seguimiento}"
+        return (f"🎉 ¡Pedido confirmado! Gracias por pedirnos 🙌 {cuando}\nPagas {valor} {como} {al}."
+                f"{aviso}{seguimiento}")
     sale_o_listo = (f"estará listo en unos {tiempo_recoger(negocio)} en {direccion_local(negocio)}" if s.get("recoger")
                     else f"tu pedido sale (≈ {tiempo_entrega(negocio)})")
     if s["pago"] == "transferencia":
@@ -338,7 +340,8 @@ def texto_confirmacion(negocio, s):
     minutos = pagos.minutos_expira(negocio)
     sale = cuando if s.get("para") or s.get("recoger") else (
         f"Tu pedido sale apenas se confirme (≈ {tiempo_entrega(negocio)}).")
-    return (f"🎉 ¡Pedido recibido! Paga *{valor}* en este link (vale por {minutos} minutos):\n{link}\n\n"
+    return (f"🎉 ¡Pedido recibido! Gracias por pedirnos 🙌 Paga *{valor}* en este link "
+            f"(vale por {minutos} minutos):\n{link}\n\n"
             f"Apenas se confirme el pago te avisamos aquí. {sale}{seguimiento}")
 
 

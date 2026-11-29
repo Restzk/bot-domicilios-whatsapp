@@ -183,7 +183,9 @@ def _estado_zonas(negocio_id, negocio):
         abierta, motivo = zonas_entrega.disponible(negocio_id, negocio, num, ahora, cierres=cierres)
         filas.append({"num": num, "nombre": z["nombre"], "abierta": abierta, "motivo": motivo,
                       "cerrada_a_mano": f"zona:{num}" in cierres})
-    return {"zonas": filas, "limite": cierres.get("limite_km"), "gps": usa_gps(negocio)}
+    return {"zonas": filas, "limite": cierres.get("limite_km"), "gps": usa_gps(negocio),
+            "muchas": zonas_entrega.muchas(negocio),
+            "orden": [{"num": num, "nombre": z["nombre"]} for num, z in zonas_entrega.ordenadas(negocio)]}
 
 
 def _datos_pedidos(negocio_id, negocio):
@@ -418,6 +420,10 @@ def _leer_formulario_negocio(negocio, form):
     if politica and not re.fullmatch(r"https://[^\s<>\"]{4,300}", politica):
         errores.append("El link de la política de datos debe empezar por https://")
     nuevo["politica_datos"] = politica or None
+    sticker = (form.get("sticker") or "").strip()
+    if sticker and not whatsapp.STICKER.fullmatch(sticker):
+        errores.append("El sticker debe ser un link https que termine en .webp, o el número (id) que da Meta.")
+    nuevo["sticker"] = sticker or None
 
     # Recoger en el local
     direccion_local = _texto(form.get("recoger_direccion"), 120)
@@ -526,11 +532,16 @@ def _leer_zona(form, patron):
     costo = _entero(form.get(patron.format("costo")), 0, 1_000_000)
     minimo = _entero(form.get(patron.format("minimo")), 0, 10_000_000)
     rango = _leer_horario_entrega(form.get(patron.format("desde")), form.get(patron.format("hasta")))
+    nota = " ".join((form.get(patron.format("nota")) or "").split())
     if nombre is None or costo is None or minimo is None or rango is False or flujo.ENLACE.search(nombre):
+        return None
+    if len(nota) > 80 or flujo.ENLACE.search(nota):  # la nota la lee el cliente: sin enlaces
         return None
     zona = {"nombre": nombre, "costo": costo, "minimo": minimo}
     if rango:
         zona["horario"] = rango
+    if nota:
+        zona["nota"] = nota
     return zona
 
 
@@ -552,6 +563,16 @@ def _leer_tarifa(form, i, hasta_km):
 
 
 # ---------------------------------------------------------------- cerrar y abrir zonas (desde la pantalla de pedidos)
+@bp.post("/zonas/cerrar")
+@requiere_entrar
+def cerrar_zona_elegida(negocio_id, negocio):
+    """Con muchos barrios, la pantalla de pedidos tiene una lista desplegable en vez de un botón por barrio."""
+    num = request.form.get("num", "")
+    if not num.isdigit():
+        abort(400)
+    return cerrar_zona.__wrapped__(negocio_id, negocio, int(num))
+
+
 @bp.post("/zonas/cerrar/<int:num>")
 @requiere_entrar
 def cerrar_zona(negocio_id, negocio, num):
