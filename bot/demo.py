@@ -53,7 +53,30 @@ ADICIONES_JUGO = [{"nombre": "Sin azúcar", "precio": 0}, {"nombre": "En leche",
 ADICIONES_AGUA = [{"nombre": "Con hielo", "precio": 0}, {"nombre": "Con limón", "precio": 0}]
 ADICIONES_POSTRE = [{"nombre": "Bola de helado extra", "precio": 3000}, {"nombre": "Salsa de chocolate", "precio": 1500},
                     {"nombre": "Salsa de arequipe", "precio": 1500}]
+# Heladería: el helado viene con 1 topping (los demás a $500) y las fresas con crema con 3 (más su salsa)
+TOPPINGS_HELADO = [{"nombre": n, "precio": 500} for n in (
+    "Maní", "Chicles", "Pepitas de colores", "Chips de colores", "Mini Oreo", "Chips de chocolate", "Coco rallado")]
+TOPPINGS_FRESAS = [{"nombre": n, "precio": 500} for n in (
+    "Maní", "Mini Oreo", "Leche Klim", "M&M's", "Chicles", "Coco rallado", "Chips de chocolate",
+    "Pepitas de colores", "Chips de colores")]
+SABORES_HELADO = ("Mandarina 🍊", "Chocolate 🤎", "Brownie 🥧", "Macadamia", "Vainilla 🤍", "Ron pasas",
+                  "Maracululo 🍋", "3 leches 🥛", "Frutos rojos ❤️", "Capuchino")
+SABORES_PAVE = ("Leche Klim", "Milo", "Maracuyá", "Frutos rojos", "Flips", "Chococrispi", "Lulo")
+SALSAS_FRESAS = ("Arequipe", "Lechera", "Chocolate Hershey's")
 CUPON_DEMO = "BIENVENIDA"      # 10 % de descuento, para mostrar los cupones en la demo
+
+
+def _heladeria(desde):
+    """Helados (10 sabores), pavés (7) y fresas con crema (una por salsa), numerados desde "desde"."""
+    productos = [{"nombre": f"Helado de {sabor.lower()}", "precio": 6000, "categoria": "Helados",
+                  "adiciones": TOPPINGS_HELADO, "incluidas": 1, "ingredientes": [sabor.split(" ")[0].lower()]}
+                 for sabor in SABORES_HELADO]
+    productos += [{"nombre": f"Pavé de {sabor.lower()}", "precio": 10000, "categoria": "Pavés"}
+                  for sabor in SABORES_PAVE]
+    productos += [{"nombre": f"Fresas con crema y {salsa.lower()}", "precio": 15000, "categoria": "Fresas con crema",
+                   "adiciones": TOPPINGS_FRESAS, "incluidas": 3, "ingredientes": ["fresas", "crema", salsa.lower()]}
+                  for salsa in SALSAS_FRESAS]
+    return {desde + i: {"fudo_id": str(1000 + desde + i), **p} for i, p in enumerate(productos)}
 
 
 def negocio_demo():
@@ -99,6 +122,11 @@ def negocio_demo():
             18: {"fudo_id": "1018", "nombre": "Agua sin gas", "precio": 3500, "categoria": "Bebidas", "adiciones": ADICIONES_AGUA},
             19: {"fudo_id": "1019", "nombre": "Brownie con helado", "precio": 12000, "categoria": "Postres", "adiciones": ADICIONES_POSTRE},
             20: {"fudo_id": "1020", "nombre": "Copa de helado", "precio": 9000, "categoria": "Postres", "adiciones": ADICIONES_POSTRE},
+            # Para mostrar "agotado carne desmechada por pollo desmechado" (ver bot/ingredientes.py)
+            21: {"fudo_id": "1021", "nombre": "Salchipapa ranchera", "precio": 22000, "categoria": "Salchipapas",
+                 "adiciones": ADICIONES_PAPAS,
+                 "ingredientes": ["papa", "salchicha ranchera", "carne desmechada", "queso", "salsa de la casa"]},
+            **_heladeria(22),
         },
         "horario": {d: ("00:00", "00:00") for d in range(7)},  # cierre <= apertura = abierto todo el día
         "zonas": {

@@ -86,7 +86,19 @@ class TestAdiciones(unittest.TestCase):
         self.assertEqual(lista.boton, "Ver opciones")
         self.assertLessEqual(len(lista.filas), 10)  # el máximo que acepta WhatsApp, con Listo y Sin adiciones
         self.assertEqual(lista.filas[0]["title"], "✅ Salsa 1")
-        self.assertEqual([f["id"] for f in lista.filas[-2:]], ["lista:adiciones:1:listo", "lista:adiciones:1:nada"])
+        # Con 9 adiciones (el máximo del panel) caben las 9 y "Listo"; "sin adiciones" se escribe con 0
+        self.assertEqual([f["id"] for f in lista.filas[-2:]], ["lista:adicion:1:9", "lista:adiciones:1:listo"])
+        corta = textos.texto_adiciones({"menu": {1: {**menu[1], "adiciones": menu[1]["adiciones"][:8]}}}, 1, 1, [])
+        self.assertEqual([f["id"] for f in corta.filas[-2:]], ["lista:adiciones:1:listo", "lista:adiciones:1:nada"])
+
+    def test_adiciones_incluidas_no_se_cobran(self):
+        from bot.calculos import extras_elegidos, precio_unidad
+        negocio = {"menu": {1: {"nombre": "Helado", "precio": 6000, "incluidas": 1,
+                                "adiciones": [{"nombre": "Maní", "precio": 500}, {"nombre": "Chicles", "precio": 500}]}}}
+        s = {"carrito": {1: 1}, "extras": {"1": [0, 1]}}
+        self.assertEqual(precio_unidad(negocio, s, 1), 6500)  # el primer topping va incluido, el segundo vale 500
+        self.assertEqual([e["nombre"] for e in extras_elegidos(negocio, s, 1)], ["Maní (incluido)", "Chicles"])
+        self.assertEqual(precio_unidad(negocio, {**s, "extras": {"1": [1]}}, 1), 6000)
 
     def test_toques_falsos_o_de_listas_viejas_no_cambian_nada(self):
         hablar("fx-adic", "ad-v", ["hola", "1", "1"])

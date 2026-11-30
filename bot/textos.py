@@ -191,6 +191,10 @@ def texto_adiciones(negocio, num, unidades=1, elegidos=()):
     elegidos = {i for i in elegidos if isinstance(i, int) and 0 <= i < len(adiciones)}
     aplica = f" (aplica a tus {unidades} unidades)" if unidades > 1 else ""
     pregunta = f"➕ ¿Le agregas algo a tu *{item['nombre']}*?{aplica}"
+    incluidas = item.get("incluidas") or 0
+    if incluidas:  # "El helado viene con 1 topping": las primeras van por cuenta de la casa
+        pregunta += (f"\n🎁 Incluye {incluidas} {'opción' if incluidas == 1 else 'opciones'} sin costo; "
+                     "desde ahí cada una vale lo que dice la lista.")
     llevas = ("\n🧾 Llevas: " + ", ".join(adiciones[i]["nombre"] for i in sorted(elegidos))) if elegidos else ""
 
     lineas = [pregunta + llevas, ""]
@@ -199,12 +203,15 @@ def texto_adiciones(negocio, num, unidades=1, elegidos=()):
         lineas.append(f"{i + 1}. {marca}{a['nombre']}" + (f" +{plata(a['precio'])}" if a["precio"] else ""))
     lineas += ["", "Escribe los números separados por coma (ej: *1,3*), o *0* si no quieres nada."]
 
-    # Las 2 últimas filas son fijas: la lista de WhatsApp admite 10, y el panel limita las adiciones a 8
+    # Las últimas filas son fijas: la lista de WhatsApp admite 10. Con 9 adiciones (el máximo del panel, p. ej. los
+    # toppings de unas fresas con crema) solo queda "Listo": "sin adiciones" se puede escribir con *0*
+    fijas = [fila(f"lista:adiciones:{num}:listo", "👍 Listo", "Seguir con mi pedido")]
+    if len(adiciones) <= MAX_FILAS - 2:
+        fijas.append(fila(f"lista:adiciones:{num}:nada", "🚫 Sin adiciones", "No quiero nada extra"))
     filas = [fila(f"lista:adicion:{num}:{i + 1}", ("✅ " if i in elegidos else "") + a["nombre"],
                   f"+{plata(a['precio'])}" if a["precio"] else "Sin costo")
-             for i, a in enumerate(adiciones[:MAX_FILAS - 2])]
-    filas += [fila(f"lista:adiciones:{num}:listo", "👍 Listo", "Seguir con mi pedido"),
-              fila(f"lista:adiciones:{num}:nada", "🚫 Sin adiciones", "No quiero nada extra")]
+             for i, a in enumerate(adiciones[:MAX_FILAS - len(fijas)])]
+    filas += fijas
     cuerpo = (pregunta + llevas + "\n\nToca *Ver opciones*: lo que toques se agrega (si lo tocas otra vez, se quita). "
               "Cuando termines, toca *Listo*.")
     return ConLista("\n".join(lineas), cuerpo, filas, BOTON_ADICIONES)

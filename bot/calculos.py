@@ -26,10 +26,24 @@ def leer_valor(texto):
 
 def extras_elegidos(negocio, s, num):
     """Las adiciones que el cliente eligió para el producto num: [{"nombre", "precio"}].
-    Solo cuentan índices que existen HOY en el menú (si el dueño borró una adición, desaparece sola)."""
-    adiciones = negocio["menu"].get(num, {}).get("adiciones") or []
+    Solo cuentan índices que existen HOY en el menú (si el dueño borró una adición, desaparece sola).
+    - Si el producto trae adiciones incluidas ("incluidas": 1 = el helado viene con 1 topping), las N más caras
+      que eligió quedan en $0 y con "(incluido)" en el nombre.
+    - Si el cliente aceptó un cambio por un ingrediente agotado ("con pollo desmechado en vez de carne
+      desmechada"), va al final como una nota de $0: así la ven el dueño, la cocina y Fudo, sin tocar nada más."""
+    item = negocio["menu"].get(num, {})
+    adiciones = item.get("adiciones") or []
     indices = (s.get("extras") or {}).get(str(num)) or []
-    return [adiciones[i] for i in indices if isinstance(i, int) and 0 <= i < len(adiciones)]
+    elegidas = [dict(adiciones[i]) for i in indices if isinstance(i, int) and 0 <= i < len(adiciones)]
+    incluidas = item.get("incluidas") or 0
+    if isinstance(incluidas, int) and incluidas > 0:
+        for a in sorted(elegidas, key=lambda a: a["precio"], reverse=True)[:incluidas]:
+            a["precio"] = 0
+            a["nombre"] += " (incluido)"
+    cambio = (s.get("cambios") or {}).get(str(num))
+    if isinstance(cambio, str) and cambio:
+        elegidas.append({"nombre": cambio, "precio": 0})
+    return elegidas
 
 
 def precio_unidad(negocio, s, num):

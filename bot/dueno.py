@@ -10,6 +10,10 @@ Es un panel por WhatsApp (el panel web de panel.py usa estas mismas funciones):
   devuelto 12       ya le devolví la plata al cliente del pedido 12
   agotado 3         el producto 3 del menú no se ofrece hasta escribir "disponible 3"
   disponible 3      vuelve a ofrecerlo
+  agotado carne desmechada por pollo desmechado
+                    se acabó un INGREDIENTE: los productos que lo llevan salen con el reemplazo, y el bot le
+                    pregunta al cliente si los quiere así (ver ingredientes.py). Sin "por ..." salen sin él.
+  disponible carne desmechada   el ingrediente volvió
   menu              el menú con lo que está agotado
   resumen           ventas de hoy (también "resumen semana" y "resumen mes")
   reporte           el reporte de la semana (el mismo que llega solo cada lunes)
@@ -30,7 +34,7 @@ from zoneinfo import ZoneInfo
 
 from werkzeug.security import check_password_hash
 
-from . import cola, config, db, fudo, horario, negocios, notificaciones, pagos, textos, whatsapp, zonas
+from . import cola, config, db, fudo, horario, ingredientes, negocios, notificaciones, pagos, textos, whatsapp, zonas
 from .calculos import plata, usa_gps
 
 PIN = re.compile(r"pin ([0-9]{6,8})")
@@ -48,6 +52,9 @@ QUITAR_HORARIO = re.compile(r"quitar horario zona (.{1,60})")
 LIMITE_KM = re.compile(r"limite ([0-9]{1,2}(?:[.,][0-9])?) ?km" + HASTA)
 RESUMEN = re.compile(r"resumen(?: (hoy|semana|mes))?")
 ACCION = re.compile(r"(pagado|rechazar|salio|listo|entregado|cancelar|devuelto|agotado|disponible) #?([0-9]{1,9})")
+# Un ingrediente (tiene que traer al menos una letra: "agotado 3" es el producto 3, no un ingrediente)
+AGOTADO_INGREDIENTE = re.compile(r"(?:se )?(?:agot[oó]|agotad[oa]s?) (?=.*[a-zñáéíóú])(.{2,50}?)(?: por (.{2,50}))?")
+DISPONIBLE_INGREDIENTE = re.compile(r"(?:disponibles? )(?=.*[a-zñáéíóú])(.{2,50})")
 
 AYUDA = ("🔧 *Comandos del dueño*\n"
          "*pedidos* - lo que hay por atender\n"
@@ -58,6 +65,8 @@ AYUDA = ("🔧 *Comandos del dueño*\n"
          "*cancelar 12* - cancelar el pedido 12 y avisarle al cliente\n"
          "*devuelto 12* - ya le devolviste la plata al cliente del pedido 12\n"
          "*agotado 3* / *disponible 3* - quitar o volver a poner el producto 3 del menú\n"
+         "*agotado carne desmechada por pollo desmechado* - se acabó un ingrediente: los productos que lo llevan "
+         "salen con otro (le pregunto al cliente si lo quiere así). *disponible carne desmechada* cuando vuelva\n"
          "*menu* - ver el menú con lo agotado\n"
          "*resumen* - ventas de hoy (o *resumen semana*, *resumen mes*)\n"
          "*reporte* - tu reporte de la semana (llega solo cada lunes)\n"
@@ -125,7 +134,8 @@ def es_comando(texto):
     """True si manejar() lo trataría como comando. Sirve para pedir el PIN ANTES de ejecutar nada."""
     t = _normalizar(texto)
     return t in COMANDOS_SIMPLES or any(r.fullmatch(t) for r in (
-        RESUMEN, ACCION, CERRAR_ZONA, ABRIR_ZONA, LIMITE_KM, CERRAR_CON_HORARIO, HORARIO_ZONA, QUITAR_HORARIO))
+        RESUMEN, ACCION, CERRAR_ZONA, ABRIR_ZONA, LIMITE_KM, CERRAR_CON_HORARIO, HORARIO_ZONA, QUITAR_HORARIO,
+        AGOTADO_INGREDIENTE, DISPONIBLE_INGREDIENTE))
 
 
 def manejar(negocio_id, negocio, texto, ahora=None):
@@ -138,7 +148,8 @@ def manejar(negocio_id, negocio, texto, ahora=None):
         pagos.expirar_pedidos_vencidos()  # que no aparezcan como pendientes links que ya vencieron
         return _listar(negocio_id), []
     if t == "menu":
-        return "Así ven el menú tus clientes:\n\n" + textos.texto_menu(negocio, db.agotados(negocio_id)), []
+        return ("Así ven el menú tus clientes:\n\n" + textos.texto_menu(negocio, db.agotados(negocio_id))
+                + ingredientes.texto_para_el_dueno(negocio_id)), []
     m = RESUMEN.fullmatch(t)
     if m:
         pagos.expirar_pedidos_vencidos()
@@ -157,6 +168,12 @@ def manejar(negocio_id, negocio, texto, ahora=None):
         return "▶️ Listo: vuelvo a tomar pedidos.", []
     m = ACCION.fullmatch(t)
     if not m:
+        m = AGOTADO_INGREDIENTE.fullmatch(t)
+        if m:
+            return ingredientes.marcar(negocio_id, negocio, m.group(1), m.group(2)), []
+        m = DISPONIBLE_INGREDIENTE.fullmatch(t)
+        if m:
+            return ingredientes.quitar(negocio_id, m.group(1)), []
         return None
     accion, numero = m.group(1), int(m.group(2))
     if accion in ("agotado", "disponible"):

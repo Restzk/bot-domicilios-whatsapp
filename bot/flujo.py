@@ -1,6 +1,6 @@
 """
 FLUJO: la conversación. Es una máquina de estados:
-MENU -> CANTIDAD -> [ADICIONES] -> (de vuelta a MENU) -> [SUGERENCIA] -> NOMBRE -> ZONA -> DIRECCION -> PAGO
+MENU -> [REEMPLAZO] -> CANTIDAD -> [ADICIONES] -> (de vuelta a MENU) -> [SUGERENCIA] -> NOMBRE -> ZONA -> DIRECCION -> PAGO
     -> [EFECTIVO] -> CONFIRMAR -> FIN
 Atajos y extras:
   - "repetir" (al saludar): arma el último pedido con los precios de HOY y pregunta si va a la misma dirección
@@ -8,6 +8,8 @@ Atajos y extras:
   - En CONFIRMAR el cliente puede escribir una nota para la cocina ("sin cebolla"), un cupón ("cupon AMIGO10")
     o programar el pedido ("programar 7:30 pm") antes de decir SI.
   - "estado" en cualquier momento: cómo va su último pedido.
+  - REEMPLAZO: si el producto lleva un ingrediente agotado ("agotado carne desmechada por pollo desmechado"),
+    antes de la cantidad se le cuenta el cambio y se le pregunta si lo quiere así (ver ingredientes.py).
   - Después de que el dueño marca "entregado", el cliente califica de 1 a 5 (y, si fue mala, deja un
     comentario: COMENTARIO).
 En cualquier momento puede mandar su ubicación de WhatsApp (ver recibir_ubicacion).
@@ -18,7 +20,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from . import config, db, fudo, horario, notificaciones, pagos, textos, whatsapp, zonas
+from . import config, db, fudo, horario, ingredientes, notificaciones, pagos, textos, whatsapp, zonas
 from .calculos import (POR_GPS, distancia_km, domicilio, extras_elegidos, items_del_carrito, leer_ubicacion,
                        leer_valor, plata, subtotal, total, usa_gps, zona_de)
 
@@ -141,8 +143,23 @@ def _elegir_producto(negocio_id, negocio, n, s):
         return (f"😔 *{negocio['menu'][n]['nombre']}* está agotado por hoy. "
                 "Escribe otro número, o *0* para terminar."), s
     s["producto"] = n
+    cambios = ingredientes.cambios_de(negocio, n, db.ingredientes_agotados(negocio_id))
+    if cambios:  # lleva algo que se acabó: se le cuenta con qué sale y se le pregunta si lo quiere así
+        s["estado"] = "REEMPLAZO"
+        return ingredientes.mensaje_al_cliente(negocio, n, cambios), s
+    return _preguntar_cantidad(negocio, n, s)
+
+
+def _preguntar_cantidad(negocio, n, s):
     s["estado"] = "CANTIDAD"
     return f"¡Buena elección! 😋 ¿Cuántas unidades de *{negocio['menu'][n]['nombre']}* quieres?", s
+
+
+def _con_cambios(negocio_id, negocio):
+    """Los productos que hoy salen distinto por un ingrediente agotado: no se agregan sin preguntarle al cliente
+    (ni como sugerencia ni al repetir el último pedido)."""
+    agotados = db.ingredientes_agotados(negocio_id)
+    return {num for num in negocio["menu"] if agotados and ingredientes.cambios_de(negocio, num, agotados)}
 
 
 def _agregado(negocio_id, negocio, s):
@@ -172,7 +189,7 @@ def _sugerencia(negocio_id, negocio, s):
     None si ya se le ofreció algo en esta conversación, o si ya lleva de todo (o lo sugerible está agotado)."""
     if s.get("sugerencia_ofrecida"):
         return None
-    agotados = db.agotados(negocio_id)
+    agotados = db.agotados(negocio_id) | _con_cambios(negocio_id, negocio)
     categorias_que_lleva = {negocio["menu"][num].get("categoria") for num in s["carrito"] if num in negocio["menu"]}
     for num in sugerencias_del_negocio(negocio):
         categoria = negocio["menu"][num].get("categoria")
@@ -270,7 +287,7 @@ def _ir_a_pago(negocio_id, negocio, telefono, s):
 def _opcion_de_lista(negocio_id, negocio, elegida, estado, s):
     """El cliente tocó una opción de una lista. Puede ser una lista vieja del chat: por eso solo sirve mientras
     está eligiendo productos (si no, "Pizza" podría quedar guardado como su nombre o su dirección)."""
-    if estado not in ("MENU", "CANTIDAD", "ADICIONES"):
+    if estado not in ("MENU", "REEMPLAZO", "CANTIDAD", "ADICIONES"):
         return "Esa lista ya pasó 🙂 Responde a la última pregunta, o escribe *hola* para empezar de nuevo.", s
     s["estado"] = "MENU"
     accion, a, b = elegida.groups()
@@ -358,12 +375,18 @@ def _crear_pedido(negocio_id, negocio, telefono, s):
 
 
 def _quitar_agotados(negocio_id, negocio, s):
-    """Si algo del carrito se agotó mientras el cliente pedía, lo quita. Devuelve los nombres quitados."""
+    """Si algo del carrito se agotó mientras el cliente pedía, lo quita. Devuelve los nombres quitados.
+    También quita lo que ahora saldría distinto (se acabó un ingrediente) si el cliente no aceptó ese cambio:
+    nunca le llega algo diferente a lo que pidió sin que lo sepa."""
     agotados = db.agotados(negocio_id)
-    quitados = [num for num in s["carrito"] if num in agotados]
+    con_cambios = _con_cambios(negocio_id, negocio)
+    aceptados = s.get("cambios") or {}
+    quitados = [num for num in s["carrito"]
+                if num in agotados or (num in con_cambios and str(num) not in aceptados)]
     for num in quitados:
         del s["carrito"][num]
         (s.get("extras") or {}).pop(str(num), None)
+        (s.get("cambios") or {}).pop(str(num), None)
     return [negocio["menu"][num]["nombre"] for num in quitados]
 
 
@@ -417,14 +440,17 @@ def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
             return ("El restaurante ya no tiene pedidos para recoger en este momento, así que te lo llevamos 🛵\n\n"
                     + _texto_zonas(negocio_id, negocio))
     s["carrito"] = {num: cant for num, cant in s["carrito"].items() if num in negocio["menu"]}
-    if s.get("extras"):
-        s["extras"] = {k: v for k, v in s["extras"].items() if k.isdigit() and int(k) in s["carrito"]}
+    # Se guardan los del carrito y el del producto que está eligiendo (aceptó el cambio y aún no dice cuántas)
+    vigentes = set(s["carrito"]) | {s.get("producto")}
+    for campo in ("extras", "cambios"):
+        if s.get(campo):
+            s[campo] = {k: v for k, v in s[campo].items() if k.isdigit() and int(k) in vigentes}
     if s.get("categoria") not in textos.categorias(negocio) or not textos.usa_categorias(negocio):
         s.pop("categoria", None)
-    if not s["carrito"] and s["estado"] not in ("MENU", "CANTIDAD"):
+    if not s["carrito"] and s["estado"] not in ("MENU", "REEMPLAZO", "CANTIDAD"):
         s["estado"] = "MENU"
         return "El menú cambió y tu pedido quedó vacío 😅 Elige de nuevo.\n\n" + _menu(negocio_id, negocio, s)
-    if s["estado"] in ("CANTIDAD", "ADICIONES") and s["producto"] not in negocio["menu"]:
+    if s["estado"] in ("REEMPLAZO", "CANTIDAD", "ADICIONES") and s["producto"] not in negocio["menu"]:
         s["estado"] = "MENU"
         return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio, s)
     if "zona" in s and zona_de(negocio, s) is None:  # borró el barrio, o cambió los precios por km
@@ -468,7 +494,7 @@ def _armar_repeticion(negocio_id, negocio, telefono):
     pedido = db.ultimo_pedido_vendido(negocio_id, telefono)
     if pedido is None or pedido["telefono"].startswith("borrado-"):
         return None
-    agotados = db.agotados(negocio_id)
+    agotados = db.agotados(negocio_id) | _con_cambios(negocio_id, negocio)
     por_nombre = {item["nombre"]: num for num, item in negocio["menu"].items()}
     carrito, extras = {}, {}
     for it in json.loads(pedido["items"]):
@@ -479,7 +505,8 @@ def _armar_repeticion(negocio_id, negocio, telefono):
             continue
         carrito[num] = min(carrito.get(num, 0) + int(it["cantidad"]), MAX_POR_PRODUCTO)
         adiciones = [a["nombre"] for a in negocio["menu"][num].get("adiciones") or []]
-        indices = [adiciones.index(e["nombre"]) for e in it.get("extras") or [] if e["nombre"] in adiciones]
+        nombres = [e["nombre"].removesuffix(" (incluido)") for e in it.get("extras") or []]
+        indices = [adiciones.index(nombre) for nombre in nombres if nombre in adiciones]
         if indices:
             extras[str(num)] = indices
     if not carrito:
@@ -735,6 +762,20 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return _elegir_producto(negocio_id, negocio, n, s)
         return ("Uy, No entendí 😅 Escríbeme el número de un producto, o *0* si ya terminaste.\n\n"
                 + _menu(negocio_id, negocio, s)), s
+
+    if estado == "REEMPLAZO":
+        num = s["producto"]
+        if n == 1 or RESPUESTA_SI.fullmatch(t) or t in ("si asi", "sí así", "si así", "así está bien", "asi esta bien"):
+            # Se vuelve a mirar AHORA: el dueño pudo marcarlo disponible (o cambiar el reemplazo) mientras tanto
+            cambios = ingredientes.cambios_de(negocio, num, db.ingredientes_agotados(negocio_id))
+            if cambios:
+                s.setdefault("cambios", {})[str(num)] = ingredientes.descripcion_del_cambio(cambios)
+            return _preguntar_cantidad(negocio, num, s)
+        if n == 2 or RESPUESTA_NO.fullmatch(t) or t in ("no gracias", "no, gracias"):
+            s["estado"] = "MENU"
+            return ("Listo, no te preocupes 🙂 Elige otro producto, o escribe *0* si ya es todo.\n\n"
+                    + _menu(negocio_id, negocio, s)), s
+        return "Responde *1* si lo quieres así, o *2* para elegir otro producto.", s
 
     if estado == "CANTIDAD":
         num = s["producto"]

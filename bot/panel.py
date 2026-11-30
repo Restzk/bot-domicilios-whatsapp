@@ -25,7 +25,7 @@ from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, rend
                    url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import cola, config, db, dueno, flujo, fudo, horario, negocios, pagos, textos, whatsapp
+from . import cola, config, db, dueno, flujo, fudo, horario, ingredientes, negocios, pagos, textos, whatsapp
 from . import zonas as zonas_entrega  # "zonas" se usa como variable dentro del formulario del negocio
 from .calculos import leer_ubicacion, plata, usa_gps
 
@@ -50,7 +50,8 @@ NOMBRE_FUDO = {"PENDIENTE": "⏳ Enviando a Fudo…", "ENVIANDO": "⏳ Enviando 
 CODIGO_FUDO = re.compile(r"[0-9]{1,10}")  # los ids de producto de Fudo son solo números
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MAX_CATEGORIA = whatsapp.MAX_TITULO  # para que el nombre se vea completo en la lista para tocar
-MAX_ADICIONES = 8                    # por producto: más opciones confunden en WhatsApp
+MAX_ADICIONES = 9                    # por producto: más opciones no caben en la lista de WhatsApp
+MAX_INGREDIENTES = 15                # por producto, para saber qué sale distinto si se acaba uno
 MAX_TARIFAS_KM = 6                   # filas de precios por distancia en el panel
 MAX_SUGERENCIAS = 3                  # productos que el bot puede ofrecer antes de cerrar (ofrece uno solo)
 ADICION = re.compile(r"(.+?)(?:\s*\+?\s*\$?\s*([0-9][0-9.]*))?")  # "Tocineta 3.000" o "Sin cebolla"
@@ -304,6 +305,20 @@ def _leer_adiciones(texto):
     return adiciones if len(adiciones) <= MAX_ADICIONES else None
 
 
+def _leer_ingredientes(texto):
+    """"Carne desmechada, papa, queso" -> ["carne desmechada", "papa", "queso"], o None si algo está mal."""
+    lista = []
+    for parte in (texto or "").split(","):
+        parte = " ".join(parte.split())
+        if not parte:
+            continue
+        if not 2 <= len(parte) <= ingredientes.MAX_INGREDIENTE or flujo.ENLACE.search(parte):
+            return None
+        if parte.lower() not in (i.lower() for i in lista):
+            lista.append(parte)
+    return lista if len(lista) <= MAX_INGREDIENTES else None
+
+
 def _leer_producto(form, sufijo):
     """Un producto del formulario del menú, o None si algo está mal. La categoría y las adiciones son opcionales."""
     nombre = _texto(form.get(f"nombre_{sufijo}"), 60)
@@ -311,7 +326,11 @@ def _leer_producto(form, sufijo):
     categoria = " ".join((form.get(f"categoria_{sufijo}") or "").split())
     adiciones = _leer_adiciones(form.get(f"adiciones_{sufijo}"))
     codigo_fudo = (form.get(f"fudo_{sufijo}") or "").strip()
+    lleva = _leer_ingredientes(form.get(f"ingredientes_{sufijo}"))
+    incluidas = _entero(form.get(f"incluidas_{sufijo}") or "0", 0, MAX_ADICIONES)
     if nombre is None or precio is None or len(categoria) > MAX_CATEGORIA or adiciones is None:
+        return None
+    if lleva is None or incluidas is None:
         return None
     if codigo_fudo and not CODIGO_FUDO.fullmatch(codigo_fudo):
         return None
@@ -322,6 +341,10 @@ def _leer_producto(form, sufijo):
         producto["adiciones"] = adiciones
     if codigo_fudo:
         producto["fudo_id"] = codigo_fudo
+    if lleva:
+        producto["ingredientes"] = lleva
+    if incluidas and adiciones:
+        producto["incluidas"] = incluidas
     return producto
 
 
@@ -340,8 +363,9 @@ def menu(negocio_id, negocio):
             producto = _leer_producto(request.form, f"{num}")
             if producto is None:
                 errores.append(f"Producto {num}: revisa el nombre, el precio, la categoría (máximo {MAX_CATEGORIA} letras) "
-                               f"las adiciones (máximo {MAX_ADICIONES}, ej: Tocineta 3000, Sin cebolla) "
-                               "y el código de Fudo (solo números).")
+                               f"las adiciones (máximo {MAX_ADICIONES}, ej: Tocineta 3000, Sin cebolla), "
+                               f"las incluidas (0 a {MAX_ADICIONES}), los ingredientes (máximo {MAX_INGREDIENTES}, "
+                               "separados por coma) y el código de Fudo (solo números).")
                 continue
             nuevo["menu"][num] = producto
             agotados[num] = bool(request.form.get(f"agotado_{num}"))

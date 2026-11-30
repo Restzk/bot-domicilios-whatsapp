@@ -5,6 +5,7 @@ BASE DE DATOS (SQLite).
   mensajes  -> ids de mensajes ya procesados (contra reenvíos de Meta y spam)
   pausas    -> negocios que no están tomando pedidos
   agotados  -> productos que el dueño marcó como agotados
+  ingredientes_agotados -> ingredientes que se acabaron ("carne desmechada") y con qué se reemplazan
 
 Estados de pago de un pedido:
   CONTRA_ENTREGA  efectivo, se cobra al entregar
@@ -112,6 +113,13 @@ def iniciar_db():
                 negocio_id   TEXT NOT NULL,
                 producto     INTEGER NOT NULL,   -- número del producto en el menú
                 PRIMARY KEY (negocio_id, producto)
+            )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS ingredientes_agotados (
+                negocio_id   TEXT NOT NULL,
+                ingrediente  TEXT NOT NULL,      -- como lo escribió el dueño: "carne desmechada"
+                reemplazo    TEXT,               -- "pollo desmechado", o NULL si el producto sale sin él
+                PRIMARY KEY (negocio_id, ingrediente)
             )""")
         # El aviso de datos ahora sale en cada conversación: esta tabla (con teléfonos) ya no se necesita
         con.execute("DROP TABLE IF EXISTS avisos_privacidad")
@@ -466,6 +474,38 @@ def marcar_agotado(negocio_id, producto, agotado):
             con.execute("DELETE FROM agotados WHERE negocio_id=? AND producto=?", (negocio_id, producto))
 
 
+MAX_INGREDIENTES_AGOTADOS = 30  # por negocio: de sobra para un día malo, y nadie llena la base escribiendo
+
+
+def ingredientes_agotados(negocio_id):
+    """{ingrediente: reemplazo o None} de lo que el dueño marcó con "agotado carne desmechada por pollo"."""
+    with db() as con:
+        return {f["ingrediente"]: f["reemplazo"] for f in con.execute(
+            "SELECT ingrediente, reemplazo FROM ingredientes_agotados WHERE negocio_id=? ORDER BY ingrediente",
+            (negocio_id,))}
+
+
+def marcar_ingrediente_agotado(negocio_id, ingrediente, reemplazo):
+    """Guarda (o cambia el reemplazo de) un ingrediente agotado. False si ya hay demasiados."""
+    with db() as con:
+        ya_esta = con.execute("SELECT 1 FROM ingredientes_agotados WHERE negocio_id=? AND ingrediente=?",
+                              (negocio_id, ingrediente)).fetchone()
+        cuantos = con.execute("SELECT COUNT(*) FROM ingredientes_agotados WHERE negocio_id=?", (negocio_id,)).fetchone()[0]
+        if not ya_esta and cuantos >= MAX_INGREDIENTES_AGOTADOS:
+            return False
+        con.execute("INSERT INTO ingredientes_agotados (negocio_id, ingrediente, reemplazo) VALUES (?, ?, ?) "
+                    "ON CONFLICT (negocio_id, ingrediente) DO UPDATE SET reemplazo=excluded.reemplazo",
+                    (negocio_id, ingrediente, reemplazo))
+        return True
+
+
+def quitar_ingrediente_agotado(negocio_id, ingrediente):
+    """El ingrediente volvió. True si estaba marcado."""
+    with db() as con:
+        return con.execute("DELETE FROM ingredientes_agotados WHERE negocio_id=? AND ingrediente=?",
+                           (negocio_id, ingrediente)).rowcount > 0
+
+
 # ---------------------------------------------------------------- sesiones
 def cargar_sesion(negocio_id, telefono):
     """Devuelve la conversación del cliente, o None si no existe o ya venció."""
@@ -774,7 +814,7 @@ def pedido_por_referencia(negocio_id, referencia):
 def reiniciar_negocio(negocio_id, telefonos=()):
     """Borra pedidos, conversaciones, agotados y pausa de UN negocio (solo para el de demostración)."""
     with db() as con:
-        for tabla in ("pedidos", "sesiones", "agotados", "pausas", "pide_persona", "cupones", "cupones_usados",
+        for tabla in ("pedidos", "sesiones", "agotados", "ingredientes_agotados", "pausas", "pide_persona", "cupones", "cupones_usados",
                       "sellos", "calificaciones", "fudo_envios", "cierres"):
             con.execute(f"DELETE FROM {tabla} WHERE negocio_id=?", (negocio_id,))
         con.executemany("DELETE FROM mensajes WHERE telefono=?", [(t,) for t in telefonos])

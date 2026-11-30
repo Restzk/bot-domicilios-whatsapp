@@ -72,7 +72,9 @@ class TestPinDelDueno(unittest.TestCase):
         self.assertIn("python admin.py pin don-mario", self.escribir("pedidos"))
 
     def test_un_mensaje_normal_del_dueno_sigue_siendo_de_cliente(self):
-        self.assertIn("Bienvenido", self.escribir("hola"))  # así puede probar su propio bot
+        # Abierto a la fuerza: el negocio de prueba cierra los lunes y la prueba no debe depender del día
+        with mock.patch("bot.horario.esta_abierto", return_value=True):
+            self.assertIn("Bienvenido", self.escribir("hola"))  # así puede probar su propio bot
 
     def test_cambiar_el_whatsapp_del_dueno_en_el_panel_cierra_los_comandos(self):
         negocio_de_prueba("s-cambia-tel")
