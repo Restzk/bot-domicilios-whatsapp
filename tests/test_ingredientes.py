@@ -82,6 +82,9 @@ class TestIngredientesAgotados(unittest.TestCase):
         self.assertIn("el helado de mandarina 🍊 está saliendo", ingredientes.mensaje_al_cliente(n, helado, [("mandarina", "naranja")]))
         self.assertIn("las fresas con crema y arequipe están saliendo", ingredientes.mensaje_al_cliente(n, fresas, [("arequipe", "lechera")]))
         self.assertIn("¿Deseas pedirlas así?", ingredientes.mensaje_al_cliente(n, fresas, [("arequipe", "lechera")]))
+        bambinos = {"menu": {1: {"nombre": "Salchibambinos Ranchera", "precio": 25000}}}
+        self.assertIn("la salchibambinos ranchera está saliendo con pollo desmechado ☺️ ¿Deseas pedirla así?",
+                      ingredientes.mensaje_al_cliente(bambinos, 1, [("carne desmechada", "pollo desmechado")]))
 
 
 if __name__ == "__main__":

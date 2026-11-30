@@ -24,6 +24,8 @@ ARTICULOS = ("el ", "la ", "los ", "las ")
 FEMENINAS = {"carne", "leche", "miel", "sal", "base", "nuez", "nueces", "masa", "crema", "salsa", "fresa", "papa",
              "mantequilla", "mayonesa", "mostaza", "arepa", "torta", "costilla", "pechuga", "lechuga", "cebolla"}
 MASCULINAS_EN_A = {"dia", "día", "mapa", "tema", "maiz", "maíz", "pan"}
+# Nombres de producto que son "la ..." en singular aunque terminen en s: "la salchibambinos", "la salchipapas"
+FEMENINO_SINGULAR = ("salchi",)
 
 
 def normalizar(texto):
@@ -67,6 +69,8 @@ def cambios_de(negocio, num, agotados):
 
 def _es_femenino(palabras):
     primera = normalizar(palabras).split(" ")[0] if normalizar(palabras) else ""
+    if primera.startswith(FEMENINO_SINGULAR):
+        return True
     singular = primera[:-1] if primera.endswith("s") and len(primera) > 3 else primera
     if primera in MASCULINAS_EN_A or singular in MASCULINAS_EN_A:
         return False
@@ -76,7 +80,7 @@ def _es_femenino(palabras):
 
 def _es_plural(palabras):
     primera = normalizar(palabras).split(" ")[0] if normalizar(palabras) else ""
-    return primera.endswith("s") and len(primera) > 3
+    return primera.endswith("s") and len(primera) > 3 and not primera.startswith(FEMENINO_SINGULAR)
 
 
 def _articulo(palabras):

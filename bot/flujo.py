@@ -43,7 +43,8 @@ ZONA_DE_LISTA = re.compile(r"lista:(zona|barrios)(?::([0-9]{1,4}))?(?::([0-9]{1,
 OPCION_DE_LISTA = re.compile(r"lista:(producto|productos|categoria|categorias|terminar)(?::([0-9]{1,4}))?(?::([0-9]{1,4}))?")
 # Toques en la lista de adiciones (ver textos.texto_adiciones). Llevan el número del producto: así un toque en una
 # lista vieja (de otro producto) no marca por error una adición del producto actual
-ADICION_DE_LISTA = re.compile(r"lista:adicion:([0-9]{1,4}):([0-9]{1,2})|lista:adiciones:([0-9]{1,4}):(listo|nada)")
+ADICION_DE_LISTA = re.compile(
+    r"lista:adicion:([0-9]{1,4}):([0-9]{1,2})|lista:adiciones:([0-9]{1,4}):(listo|nada|pagina:[0-9]{1,2})")
 LISTO = ("listo", "ya", "eso es todo", "nada mas", "nada más", "seguir")
 # Saludos: "buenas", "buenas tardes", "hola buenas noches", "buen día, quiero pedir"... Un mensaje cuenta como saludo
 # si TODAS sus palabras son de saludo (así "buenas" en una dirección no reinicia nada) y al menos una es un saludo
@@ -336,6 +337,10 @@ def _tocar_adicion(negocio_id, negocio, toque, estado, s):
         return _agregado(negocio_id, negocio, s)
     if toque.group(4) == "listo":
         return _agregado(negocio_id, negocio, s)
+    if toque.group(4):  # "Ver más": la otra página de la lista, sin cambiar lo marcado
+        pagina = int(toque.group(4).split(":")[1])
+        return textos.texto_adiciones(negocio, num, s["carrito"].get(num, 1), _adiciones_marcadas(negocio, s, num),
+                                      pagina), s
 
     adiciones = negocio["menu"][num].get("adiciones") or []
     i = int(toque.group(2)) - 1
@@ -352,7 +357,9 @@ def _tocar_adicion(negocio_id, negocio, toque, estado, s):
         s.setdefault("extras", {})[str(num)] = sorted(marcadas)
     else:
         s.setdefault("extras", {}).pop(str(num), None)
-    return aviso + "\n\n" + textos.texto_adiciones(negocio, num, s["carrito"].get(num, 1), marcadas), s
+    # Se vuelve a mostrar la página donde está lo que tocó (con 11 adiciones, la 9 está en la segunda)
+    pagina = i // (whatsapp.MAX_FILAS - 2) + 1 if 0 <= i < len(adiciones) else 1
+    return aviso + "\n\n" + textos.texto_adiciones(negocio, num, s["carrito"].get(num, 1), marcadas, pagina), s
 
 
 def _crear_pedido(negocio_id, negocio, telefono, s):

@@ -181,11 +181,13 @@ def texto_item(it):
 BOTON_ADICIONES = "Ver opciones"
 
 
-def texto_adiciones(negocio, num, unidades=1, elegidos=()):
+def texto_adiciones(negocio, num, unidades=1, elegidos=(), pagina=1):
     """La pregunta de adiciones de un producto, como lista para tocar: cada toque agrega o quita una adición
     (las elegidas salen con ✅) y "Listo" sigue con el pedido. WhatsApp no deja marcar varias opciones en una
     lista, por eso se vuelve a mostrar después de cada toque. elegidos: índices (desde 0) ya marcados.
-    El texto numerado de siempre sigue sirviendo: si la lista no llega, el cliente escribe "1,3"."""
+    El texto numerado de siempre sigue sirviendo: si la lista no llega, el cliente escribe "1,3".
+    Si no caben en una lista (más de 9, como las 11 adiciones de pizza de Bambinos), la lista va por páginas con
+    "Ver más"; pagina dice cuál se muestra."""
     item = negocio["menu"][num]
     adiciones = item.get("adiciones") or []
     elegidos = {i for i in elegidos if isinstance(i, int) and 0 <= i < len(adiciones)}
@@ -203,14 +205,27 @@ def texto_adiciones(negocio, num, unidades=1, elegidos=()):
         lineas.append(f"{i + 1}. {marca}{a['nombre']}" + (f" +{plata(a['precio'])}" if a["precio"] else ""))
     lineas += ["", "Escribe los números separados por coma (ej: *1,3*), o *0* si no quieres nada."]
 
-    # Las últimas filas son fijas: la lista de WhatsApp admite 10. Con 9 adiciones (el máximo del panel, p. ej. los
-    # toppings de unas fresas con crema) solo queda "Listo": "sin adiciones" se puede escribir con *0*
-    fijas = [fila(f"lista:adiciones:{num}:listo", "👍 Listo", "Seguir con mi pedido")]
+    # Las últimas filas son fijas: la lista de WhatsApp admite 10.
+    #  - hasta 8 adiciones: todas + "Listo" + "Sin adiciones"
+    #  - 9 (p. ej. los toppings de unas fresas con crema): las 9 + "Listo" ("sin adiciones" se escribe con *0*)
+    #  - más de 9: páginas de 8 + "Ver más" + "Listo"
+    listo = fila(f"lista:adiciones:{num}:listo", "👍 Listo", "Seguir con mi pedido")
     if len(adiciones) <= MAX_FILAS - 2:
-        fijas.append(fila(f"lista:adiciones:{num}:nada", "🚫 Sin adiciones", "No quiero nada extra"))
-    filas = [fila(f"lista:adicion:{num}:{i + 1}", ("✅ " if i in elegidos else "") + a["nombre"],
-                  f"+{plata(a['precio'])}" if a["precio"] else "Sin costo")
-             for i, a in enumerate(adiciones[:MAX_FILAS - len(fijas)])]
+        desde, hasta = 0, len(adiciones)
+        fijas = [listo, fila(f"lista:adiciones:{num}:nada", "🚫 Sin adiciones", "No quiero nada extra")]
+    elif len(adiciones) <= MAX_FILAS - 1:
+        desde, hasta, fijas = 0, len(adiciones), [listo]
+    else:
+        por_pagina = MAX_FILAS - 2
+        paginas = -(-len(adiciones) // por_pagina)
+        pagina = (pagina - 1) % paginas + 1
+        desde, hasta = (pagina - 1) * por_pagina, min(pagina * por_pagina, len(adiciones))
+        siguiente = pagina % paginas + 1
+        fijas = [fila(f"lista:adiciones:{num}:pagina:{siguiente}", "➡️ Ver más",
+                      f"Página {pagina} de {paginas}"), listo]
+    filas = [fila(f"lista:adicion:{num}:{i + 1}", ("✅ " if i in elegidos else "") + adiciones[i]["nombre"],
+                  f"+{plata(adiciones[i]['precio'])}" if adiciones[i]["precio"] else "Sin costo")
+             for i in range(desde, hasta)]
     filas += fijas
     cuerpo = (pregunta + llevas + "\n\nToca *Ver opciones*: lo que toques se agrega (si lo tocas otra vez, se quita). "
               "Cuando termines, toca *Listo*.")

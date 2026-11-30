@@ -119,6 +119,28 @@ class TestAdiciones(unittest.TestCase):
         r = hablar("fx-adic", "ad-3", ["exacto"])
         self.assertIn("Total: $23.000", r)  # 20.000 + domicilio: la tocineta ya no se cobra
 
+    def test_once_adiciones_van_en_dos_paginas(self):
+        # Como las adiciones de pizza de Bambinos: 11, todas al mismo precio
+        nombres = ["Queso", "Champiñones", "Cordero", "Pollo", "Pepperoni", "Jamón", "Salami", "Tocineta", "Cabano",
+                   "Maíz", "Maduro"]
+        menu = {**self.n["menu"], 1: {"nombre": "Pizza", "precio": 32000,
+                                      "adiciones": [{"nombre": n, "precio": 8500} for n in nombres]}}
+        negocios.guardar("fx-adic", {**self.n, "menu": menu})
+        def tocar(*mensajes):  # la respuesta tal cual (hablar() la vuelve texto y se pierde la lista)
+            for m in mensajes:
+                r = flujo.handle_message("fx-adic", "ad-11", m, VIERNES_7PM)
+            return r
+        lista = tocar("hola", "1", "1")
+        self.assertEqual([f["title"] for f in lista.filas][-2:], ["➡️ Ver más", "👍 Listo"])
+        self.assertEqual(len(lista.filas), 10)
+        segunda = tocar("lista:adiciones:1:pagina:2")
+        self.assertEqual([f["title"] for f in segunda.filas][:3], ["Cabano", "Maíz", "Maduro"])
+        marcada = tocar("lista:adicion:1:11")  # Maduro: sigue en la página 2
+        self.assertIn("✅ Maduro", [f["title"] for f in marcada.filas])
+        hablar("fx-adic", "ad-11", ["lista:adiciones:1:pagina:1", "lista:adicion:1:1", "lista:adiciones:1:listo"])
+        self.assertEqual(db.cargar_sesion("fx-adic", "ad-11")["extras"]["1"], [0, 10])  # Queso y Maduro
+        self.assertIn("11. Maduro +$8.500", str(lista))  # escribir "1,11" también sirve
+
 
 class TestSugerencia(unittest.TestCase):
     def test_ofrece_una_vez_y_se_marca_como_sugerida(self):
