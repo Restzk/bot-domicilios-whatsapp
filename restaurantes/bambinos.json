@@ -1,0 +1,4310 @@
+{
+ "nombre": "Bambinos",
+ "emoji": "🍕",
+ "phone_id": "",
+ "dueno_telefono": null,
+ "telefono_local": null,
+ "tiempo_entrega": "40 minutos",
+ "plantilla_aviso": null,
+ "plantilla_idioma": "es",
+ "zona_horaria": "America/Bogota",
+ "politica_datos": null,
+ "prefijo_env": "BAMBINOS",
+ "menu": {
+  "1": {
+   "nombre": "Hawaiana · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "2": {
+   "nombre": "Jamón y Queso · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "3": {
+   "nombre": "Napolitana · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "4": {
+   "nombre": "Vegetariana · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "5": {
+   "nombre": "Tres Carnes · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "6": {
+   "nombre": "Jamón y Pollo · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "7": {
+   "nombre": "Champiñones · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "8": {
+   "nombre": "Pollo con Champiñones · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "9": {
+   "nombre": "Colombiana · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "10": {
+   "nombre": "Zamba · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "11": {
+   "nombre": "Pepperoni · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "12": {
+   "nombre": "Tres Carnes Especial · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "13": {
+   "nombre": "BBQ · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "14": {
+   "nombre": "Mexicana · Porción",
+   "precio": 9500,
+   "categoria": "Pizza Porción",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 5000
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 5000
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 5000
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 5000
+    },
+    {
+     "nombre": "Salami",
+     "precio": 5000
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 5000
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 5000
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 5000
+    }
+   ]
+  },
+  "15": {
+   "nombre": "Hawaiana · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "16": {
+   "nombre": "Jamón y Queso · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "17": {
+   "nombre": "Napolitana · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "18": {
+   "nombre": "Vegetariana · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "19": {
+   "nombre": "Tres Carnes · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "20": {
+   "nombre": "Jamón y Pollo · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "21": {
+   "nombre": "Champiñones · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "22": {
+   "nombre": "Pollo con Champiñones · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "23": {
+   "nombre": "Colombiana · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "24": {
+   "nombre": "Zamba · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "25": {
+   "nombre": "Pepperoni · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "26": {
+   "nombre": "Tres Carnes Especial · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "27": {
+   "nombre": "BBQ · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "28": {
+   "nombre": "Mexicana · Junior",
+   "precio": 32000,
+   "categoria": "Pizza Junior (4-6 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 8500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 8500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 8500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 8500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 8500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 8500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 8500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 8500
+    }
+   ]
+  },
+  "29": {
+   "nombre": "Hawaiana · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "30": {
+   "nombre": "Jamón y Queso · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "31": {
+   "nombre": "Napolitana · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "32": {
+   "nombre": "Vegetariana · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "33": {
+   "nombre": "Tres Carnes · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "34": {
+   "nombre": "Jamón y Pollo · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "35": {
+   "nombre": "Champiñones · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "36": {
+   "nombre": "Pollo con Champiñones · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "37": {
+   "nombre": "Colombiana · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "38": {
+   "nombre": "Zamba · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "39": {
+   "nombre": "Pepperoni · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "40": {
+   "nombre": "Tres Carnes Especial · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "41": {
+   "nombre": "BBQ · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "42": {
+   "nombre": "Mexicana · Mediana",
+   "precio": 40000,
+   "categoria": "Pizza Mediana (6-8 porc)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 9500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 9500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 9500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 9500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 9500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 9500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 9500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 9500
+    }
+   ]
+  },
+  "43": {
+   "nombre": "Hawaiana · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "44": {
+   "nombre": "Jamón y Queso · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "45": {
+   "nombre": "Napolitana · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "46": {
+   "nombre": "Vegetariana · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "47": {
+   "nombre": "Tres Carnes · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "48": {
+   "nombre": "Jamón y Pollo · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "49": {
+   "nombre": "Champiñones · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "50": {
+   "nombre": "Pollo con Champiñones · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "51": {
+   "nombre": "Colombiana · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "52": {
+   "nombre": "Zamba · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "53": {
+   "nombre": "Pepperoni · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "54": {
+   "nombre": "Tres Carnes Especial · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "55": {
+   "nombre": "BBQ · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "56": {
+   "nombre": "Mexicana · Familiar",
+   "precio": 54000,
+   "categoria": "Pizza Familiar (8-12)",
+   "adiciones": [
+    {
+     "nombre": "Queso",
+     "precio": 12500
+    },
+    {
+     "nombre": "Champiñones",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cordero",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pollo",
+     "precio": 12500
+    },
+    {
+     "nombre": "Pepperoni",
+     "precio": 12500
+    },
+    {
+     "nombre": "Jamón",
+     "precio": 12500
+    },
+    {
+     "nombre": "Salami",
+     "precio": 12500
+    },
+    {
+     "nombre": "Tocineta",
+     "precio": 12500
+    },
+    {
+     "nombre": "Cabano",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maíz",
+     "precio": 12500
+    },
+    {
+     "nombre": "Maduro",
+     "precio": 12500
+    }
+   ]
+  },
+  "57": {
+   "nombre": "Bambinos",
+   "precio": 17000,
+   "categoria": "Hamburguesas"
+  },
+  "58": {
+   "nombre": "Bambipollo",
+   "precio": 17000,
+   "categoria": "Hamburguesas"
+  },
+  "59": {
+   "nombre": "Bambimixta",
+   "precio": 20000,
+   "categoria": "Hamburguesas"
+  },
+  "60": {
+   "nombre": "Bambidoble",
+   "precio": 20000,
+   "categoria": "Hamburguesas"
+  },
+  "61": {
+   "nombre": "Bambiangus",
+   "precio": 23000,
+   "categoria": "Hamburguesas"
+  },
+  "62": {
+   "nombre": "Salchibambinos",
+   "precio": 8500,
+   "categoria": "Salchipapas",
+   "adiciones": [
+    {
+     "nombre": "Salsa roja",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa rosada",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa showy",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa de piña",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa de ajo",
+     "precio": 0
+    }
+   ]
+  },
+  "63": {
+   "nombre": "Salchibambinos Especial",
+   "precio": 17000,
+   "categoria": "Salchipapas",
+   "adiciones": [
+    {
+     "nombre": "Salsa roja",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa rosada",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa showy",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa de piña",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa de ajo",
+     "precio": 0
+    }
+   ]
+  },
+  "64": {
+   "nombre": "Salchibambinos Burguer",
+   "precio": 20000,
+   "categoria": "Salchipapas",
+   "adiciones": [
+    {
+     "nombre": "Salsa roja",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa rosada",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa showy",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa de piña",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa de ajo",
+     "precio": 0
+    }
+   ]
+  },
+  "65": {
+   "nombre": "Salchibambinos Ranchera",
+   "precio": 25000,
+   "categoria": "Salchipapas",
+   "adiciones": [
+    {
+     "nombre": "Salsa roja",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa rosada",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa showy",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa de piña",
+     "precio": 0
+    },
+    {
+     "nombre": "Salsa de ajo",
+     "precio": 0
+    }
+   ],
+   "ingredientes": [
+    "carne desmechada"
+   ]
+  },
+  "66": {
+   "nombre": "Papas a la francesa",
+   "precio": 6000,
+   "categoria": "Salchipapas"
+  },
+  "67": {
+   "nombre": "Lasagna Mixta (carne y pollo)",
+   "precio": 19000,
+   "categoria": "Lasagna"
+  },
+  "68": {
+   "nombre": "Desgranado",
+   "precio": 17500,
+   "categoria": "Desgranado"
+  },
+  "69": {
+   "nombre": "Bambiperro Sencillo",
+   "precio": 11000,
+   "categoria": "Perros Calientes"
+  },
+  "70": {
+   "nombre": "Bambiperro Especial",
+   "precio": 13000,
+   "categoria": "Perros Calientes"
+  },
+  "71": {
+   "nombre": "Helado de mandarina",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "mandarina"
+   ],
+   "incluidas": 1
+  },
+  "72": {
+   "nombre": "Helado de chocolate",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "chocolate"
+   ],
+   "incluidas": 1
+  },
+  "73": {
+   "nombre": "Helado de brownie",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "brownie"
+   ],
+   "incluidas": 1
+  },
+  "74": {
+   "nombre": "Helado de macadamia",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "macadamia"
+   ],
+   "incluidas": 1
+  },
+  "75": {
+   "nombre": "Helado de vainilla",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "vainilla"
+   ],
+   "incluidas": 1
+  },
+  "76": {
+   "nombre": "Helado de ron pasas",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "ron pasas"
+   ],
+   "incluidas": 1
+  },
+  "77": {
+   "nombre": "Helado de maracululo",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "maracululo"
+   ],
+   "incluidas": 1
+  },
+  "78": {
+   "nombre": "Helado de 3 leches",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "3 leches"
+   ],
+   "incluidas": 1
+  },
+  "79": {
+   "nombre": "Helado de frutos rojos",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "frutos rojos"
+   ],
+   "incluidas": 1
+  },
+  "80": {
+   "nombre": "Helado de capuchino",
+   "precio": 6000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "capuchino"
+   ],
+   "incluidas": 1
+  },
+  "81": {
+   "nombre": "Pavé de leche klim",
+   "precio": 10000,
+   "categoria": "Pavés"
+  },
+  "82": {
+   "nombre": "Pavé de milo",
+   "precio": 10000,
+   "categoria": "Pavés"
+  },
+  "83": {
+   "nombre": "Pavé de maracuyá",
+   "precio": 10000,
+   "categoria": "Pavés"
+  },
+  "84": {
+   "nombre": "Pavé de frutos rojos",
+   "precio": 10000,
+   "categoria": "Pavés"
+  },
+  "85": {
+   "nombre": "Pavé de flips",
+   "precio": 10000,
+   "categoria": "Pavés"
+  },
+  "86": {
+   "nombre": "Pavé de chococrispi",
+   "precio": 10000,
+   "categoria": "Pavés"
+  },
+  "87": {
+   "nombre": "Pavé de lulo",
+   "precio": 10000,
+   "categoria": "Pavés"
+  },
+  "88": {
+   "nombre": "Fresas con crema y arequipe",
+   "precio": 15000,
+   "categoria": "Fresas con crema",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Leche Klim",
+     "precio": 500
+    },
+    {
+     "nombre": "M&M's",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "fresas",
+    "crema",
+    "arequipe"
+   ],
+   "incluidas": 3
+  },
+  "89": {
+   "nombre": "Fresas con crema y lechera",
+   "precio": 15000,
+   "categoria": "Fresas con crema",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Leche Klim",
+     "precio": 500
+    },
+    {
+     "nombre": "M&M's",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "fresas",
+    "crema",
+    "lechera"
+   ],
+   "incluidas": 3
+  },
+  "90": {
+   "nombre": "Fresas con crema y chocolate hershey's",
+   "precio": 15000,
+   "categoria": "Fresas con crema",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Leche Klim",
+     "precio": 500
+    },
+    {
+     "nombre": "M&M's",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    }
+   ],
+   "ingredientes": [
+    "fresas",
+    "crema",
+    "chocolate hershey's"
+   ],
+   "incluidas": 3
+  }
+ },
+ "horario": {
+  "0": [
+   "11:00",
+   "22:00"
+  ],
+  "1": [
+   "11:00",
+   "22:00"
+  ],
+  "2": [
+   "11:00",
+   "22:00"
+  ],
+  "3": [
+   "11:00",
+   "22:00"
+  ],
+  "4": [
+   "11:00",
+   "22:00"
+  ],
+  "5": [
+   "11:00",
+   "22:00"
+  ],
+  "6": [
+   "11:00",
+   "22:00"
+  ]
+ },
+ "zonas": {
+  "1": {
+   "nombre": "20 de Julio",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "2": {
+   "nombre": "3 de Julio",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "3": {
+   "nombre": "Acacias",
+   "costo": 3000,
+   "minimo": 0
+  },
+  "4": {
+   "nombre": "Aguablanca",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "5": {
+   "nombre": "Alameda",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "6": {
+   "nombre": "Alfonso Barberena",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "7": {
+   "nombre": "Antonio Nariño",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "8": {
+   "nombre": "Aranjuez",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "9": {
+   "nombre": "Asturias",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "10": {
+   "nombre": "Atanasio Girardot",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "11": {
+   "nombre": "Belalcázar",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "12": {
+   "nombre": "Belisario Caicedo",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "13": {
+   "nombre": "Bello Horizonte",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "14": {
+   "nombre": "Benjamín Herrera",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "15": {
+   "nombre": "Boyacá",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "16": {
+   "nombre": "Bretaña",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "17": {
+   "nombre": "Cámbulos",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "18": {
+   "nombre": "Camelias",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "19": {
+   "nombre": "Camino Real",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "20": {
+   "nombre": "Cañaveralejo",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "21": {
+   "nombre": "Cañaverales",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "22": {
+   "nombre": "Caney",
+   "costo": 7000,
+   "minimo": 0
+  },
+  "23": {
+   "nombre": "Capri",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "24": {
+   "nombre": "Cedro",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "25": {
+   "nombre": "Centro",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "26": {
+   "nombre": "Champagnat",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "27": {
+   "nombre": "Chapinero",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "28": {
+   "nombre": "Ciudad 2000",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "29": {
+   "nombre": "Ciudad Córdoba",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "30": {
+   "nombre": "Ciudad Modelo",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "31": {
+   "nombre": "Colón",
+   "costo": 2000,
+   "minimo": 0,
+   "nota": "Si vives en una unidad residencial, elige Colón (unidades)."
+  },
+  "32": {
+   "nombre": "Colón (unidades)",
+   "costo": 3000,
+   "minimo": 0,
+   "nota": "Para unidades residenciales de Colón."
+  },
+  "33": {
+   "nombre": "Colseguros",
+   "costo": 2000,
+   "minimo": 0,
+   "nota": "Si vives en una unidad residencial, elige Colseguros (unidades)."
+  },
+  "34": {
+   "nombre": "Colseguros (unidades)",
+   "costo": 3000,
+   "minimo": 0,
+   "nota": "Para unidades residenciales de Colseguros."
+  },
+  "35": {
+   "nombre": "Conquistadores",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "36": {
+   "nombre": "Departamental",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "37": {
+   "nombre": "Diamante",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "38": {
+   "nombre": "Dorado",
+   "costo": 3000,
+   "minimo": 0
+  },
+  "39": {
+   "nombre": "Eduardo Santos",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "40": {
+   "nombre": "El Prado",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "41": {
+   "nombre": "Esperanza",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "42": {
+   "nombre": "Eucarístico",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "43": {
+   "nombre": "Fortaleza",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "44": {
+   "nombre": "Gran Colombia",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "45": {
+   "nombre": "Granjas",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "46": {
+   "nombre": "Guabal",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "47": {
+   "nombre": "Guayaquil",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "48": {
+   "nombre": "Hacienda",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "49": {
+   "nombre": "Independencia",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "50": {
+   "nombre": "Ingenio",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "51": {
+   "nombre": "Jardín",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "52": {
+   "nombre": "Jorge Zawadzky",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "53": {
+   "nombre": "Junín",
+   "costo": 3000,
+   "minimo": 0
+  },
+  "54": {
+   "nombre": "La Floresta (nueva y vieja)",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "55": {
+   "nombre": "León 13",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "56": {
+   "nombre": "Libertad",
+   "costo": 2000,
+   "minimo": 0
+  },
+  "57": {
+   "nombre": "Libertadores",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "58": {
+   "nombre": "Lido",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "59": {
+   "nombre": "Limonar",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "60": {
+   "nombre": "Mariano Ramos",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "61": {
+   "nombre": "Miraflores",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "62": {
+   "nombre": "Municipal",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "63": {
+   "nombre": "Nueva Base",
+   "costo": 7000,
+   "minimo": 0
+  },
+  "64": {
+   "nombre": "Obrero",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "65": {
+   "nombre": "Olímpico",
+   "costo": 3000,
+   "minimo": 0
+  },
+  "66": {
+   "nombre": "Pampalinda",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "67": {
+   "nombre": "Panamericano",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "68": {
+   "nombre": "Paraíso",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "69": {
+   "nombre": "Pasoancho",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "70": {
+   "nombre": "Porvenir",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "71": {
+   "nombre": "Prados de Oriente",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "72": {
+   "nombre": "Primavera",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "73": {
+   "nombre": "Primero de Mayo",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "74": {
+   "nombre": "Primitivo Crespo",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "75": {
+   "nombre": "Quintas de Don Simón",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "76": {
+   "nombre": "Recuerdo",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "77": {
+   "nombre": "Refugio",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "78": {
+   "nombre": "República de Israel",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "79": {
+   "nombre": "Rodeo",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "80": {
+   "nombre": "Saavedra Galindo",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "81": {
+   "nombre": "Samanes de Guadalupe",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "82": {
+   "nombre": "San Benito",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "83": {
+   "nombre": "San Bosco",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "84": {
+   "nombre": "San Carlos",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "85": {
+   "nombre": "San Cayetano",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "86": {
+   "nombre": "San Cristóbal",
+   "costo": 3000,
+   "minimo": 0
+  },
+  "87": {
+   "nombre": "San Fernando",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "88": {
+   "nombre": "San Judas",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "89": {
+   "nombre": "San Nicolás",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "90": {
+   "nombre": "San Pascual",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "91": {
+   "nombre": "San Pedro Claver",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "92": {
+   "nombre": "Santa Anita",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "93": {
+   "nombre": "Santa Elena",
+   "costo": 2000,
+   "minimo": 0,
+   "nota": "Algunas direcciones de Santa Elena pagan $3.000: te lo confirmamos."
+  },
+  "94": {
+   "nombre": "Santa Fe",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "95": {
+   "nombre": "Santa Isabel",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "96": {
+   "nombre": "Santa Mónica Belalcázar",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "97": {
+   "nombre": "Santa Mónica Popular",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "98": {
+   "nombre": "Santo Domingo",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "99": {
+   "nombre": "Selva",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "100": {
+   "nombre": "Simón Bolívar",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "101": {
+   "nombre": "Sindical",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "102": {
+   "nombre": "Sucre",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "20:00"
+   ]
+  },
+  "103": {
+   "nombre": "Tequendama",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "104": {
+   "nombre": "Torres de Maracaibo",
+   "costo": 4000,
+   "minimo": 0
+  },
+  "105": {
+   "nombre": "Trébol",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "106": {
+   "nombre": "Unión",
+   "costo": 6000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "107": {
+   "nombre": "Uribe Uribe",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  },
+  "108": {
+   "nombre": "Valle del Lili",
+   "costo": 8000,
+   "minimo": 0
+  },
+  "109": {
+   "nombre": "Villa Colombia",
+   "costo": 6000,
+   "minimo": 0
+  },
+  "110": {
+   "nombre": "Villa del Sur",
+   "costo": 5000,
+   "minimo": 0
+  },
+  "111": {
+   "nombre": "Villanueva",
+   "costo": 5000,
+   "minimo": 0,
+   "horario": [
+    "00:00",
+    "21:00"
+   ]
+  }
+ },
+ "pagos": {
+  "efectivo": true,
+  "link": {
+   "minutos_expira": 30
+  }
+ },
+ "sugerencias": [
+  66,
+  75
+ ]
+}
