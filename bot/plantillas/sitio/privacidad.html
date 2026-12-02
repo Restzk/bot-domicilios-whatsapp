@@ -1,0 +1,89 @@
+{% extends "sitio/base.html" %}
+{% block titulo %}Política de privacidad · {{ s.nombre }}{% endblock %}
+{% block contenido %}
+<article class="tarjeta legal">
+  <h1>Política de tratamiento de datos personales</h1>
+  <p class="suave">{{ s.nombre }}{% if s.politica_fecha %} · Vigente desde el {{ s.politica_fecha }}{% endif %}</p>
+
+  <p>Esta política explica cómo {{ s.nombre }} recoge, usa y protege los datos personales de quienes hacen pedidos
+     por WhatsApp, en cumplimiento de la Ley 1581 de 2012 y el Decreto 1074 de 2015 (que incluye el Decreto 1377
+     de 2013).</p>
+
+  <h2>1. Responsable del tratamiento</h2>
+  <ul>
+    <li><strong>Nombre:</strong> {{ s.nombre }}</li>
+    <li><strong>Identificación:</strong> {{ s.documento }}</li>
+    <li><strong>Dirección:</strong> {{ s.direccion }}, {{ s.ciudad }}</li>
+    <li><strong>Correo:</strong> <a href="mailto:{{ s.correo }}">{{ s.correo }}</a></li>
+    <li><strong>Teléfono / WhatsApp:</strong> {{ s.telefono_visible or s.whatsapp }}</li>
+  </ul>
+
+  <h2>2. Qué datos recogemos</h2>
+  <ul>
+    <li>Nombre y número de WhatsApp.</li>
+    <li>Dirección de entrega, barrio y, si la compartes, tu ubicación.</li>
+    <li>Lo que pides, las notas para la cocina, la forma de pago y el historial de pedidos.</li>
+    <li>Si pagas por transferencia, la imagen del comprobante que envías.</li>
+    <li>Las calificaciones que das a tus pedidos.</li>
+  </ul>
+  <p><strong>No recogemos datos de tarjetas.</strong> Los pagos en línea se hacen en la página de la pasarela de
+     pagos Wompi, que los procesa bajo sus propias políticas. Si escribes un número de tarjeta en el chat, el
+     sistema lo rechaza y no lo guarda.</p>
+
+  <h2>3. Para qué los usamos</h2>
+  <ul>
+    <li>Recibir, preparar, entregar y cobrar tus pedidos.</li>
+    <li>Avisarte el estado de tu pedido y de tu pago.</li>
+    <li>Atender preguntas, quejas y reclamos.</li>
+    <li>Llevar el registro de ventas y beneficios (sellos, cupones) y cumplir obligaciones contables y legales.</li>
+  </ul>
+  <p>No vendemos ni cedemos tus datos. No te enviamos publicidad sin tu autorización.</p>
+
+  <h2>4. Con quién se comparten</h2>
+  <p>Solo con quienes nos ayudan a prestar el servicio, y únicamente para eso:</p>
+  <ul>
+    <li><strong>Meta Platforms (WhatsApp)</strong>, por donde llegan y salen los mensajes.</li>
+    <li><strong>Wompi</strong>, si pagas en línea.</li>
+    <li>El proveedor de servidores donde funciona el sistema de pedidos y, si aplica, nuestro sistema de caja.</li>
+    <li>Las autoridades que lo pidan conforme a la ley.</li>
+  </ul>
+  <p>Algunos de estos proveedores guardan información fuera de Colombia, con medidas de seguridad adecuadas.</p>
+
+  <h2>5. Autorización</h2>
+  <p>Al escribirnos por WhatsApp para hacer un pedido, recibes un aviso con el enlace a esta política. Al continuar
+     con el pedido, nos autorizas a tratar tus datos para las finalidades anteriores.</p>
+
+  <h2>6. Tus derechos</h2>
+  <p>Como titular de los datos puedes:</p>
+  <ul>
+    <li>Conocer, actualizar y rectificar tus datos.</li>
+    <li>Pedir prueba de la autorización que nos diste.</li>
+    <li>Saber qué uso le hemos dado a tus datos.</li>
+    <li>Revocar la autorización o pedir que se borren, cuando no exista un deber legal de conservarlos.</li>
+    <li>Presentar quejas ante la Superintendencia de Industria y Comercio (SIC).</li>
+    <li>Acceder gratis a tus datos.</li>
+  </ul>
+
+  <h2>7. Cómo ejercerlos</h2>
+  <ul>
+    <li><strong>Borrar tus datos al instante:</strong> escribe <em>borrar mis datos</em> en nuestro WhatsApp.
+        Tus pedidos quedan sin nombre, teléfono, dirección ni ubicación; solo se conservan los valores de la
+        venta, que la ley contable nos obliga a guardar.</li>
+    <li><strong>Consultas y reclamos:</strong> escríbenos a <a href="mailto:{{ s.correo }}">{{ s.correo }}</a>
+        con tu nombre, tu número de WhatsApp y lo que necesitas.</li>
+  </ul>
+  <p>Respondemos las consultas en máximo 10 días hábiles y los reclamos en máximo 15 días hábiles, como indica la
+     ley. Si necesitamos más tiempo, te avisamos el motivo antes de que se cumpla el plazo.</p>
+
+  <h2>8. Seguridad</h2>
+  <p>Protegemos la información con conexiones cifradas, acceso con clave solo para el personal del restaurante y
+     copias de seguridad. Solo lo necesario para atender tu pedido llega a quien lo prepara y lo entrega.</p>
+
+  <h2>9. Menores de edad</h2>
+  <p>El servicio está dirigido a mayores de edad. Si un menor nos escribe, sus datos se tratan respetando sus
+     derechos y su interés superior.</p>
+
+  <h2>10. Cambios a esta política</h2>
+  <p>Si cambiamos esta política, publicaremos la nueva versión en esta misma página con su fecha.</p>
+</article>
+{% endblock %}

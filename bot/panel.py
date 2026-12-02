@@ -102,6 +102,8 @@ def cabeceras(respuesta):
 
 @bp.app_context_processor
 def para_plantillas():
+    if request.blueprint == "sitio":  # páginas públicas: sin sesión ni cookie (y funcionan sin PANEL_SECRET_KEY)
+        return {}
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(32)
     return {"csrf": session["csrf"], "plata": plata, "hora_local": textos.hora_local}
