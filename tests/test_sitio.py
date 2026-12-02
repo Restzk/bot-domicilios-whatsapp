@@ -14,7 +14,7 @@ class TestSitio(unittest.TestCase):
         inicio = c.get("/")
         self.assertEqual(inicio.status_code, 200)
         html = inicio.get_data(as_text=True)
-        self.assertIn("Bambinos Pizza", html)
+        self.assertIn("Bambino&#39;s Pizza", html)
         self.assertIn("https://wa.me/573195443710", html)
         self.assertIn("Carrera 32 # 14C-05", html)
         politica = c.get("/privacidad")
