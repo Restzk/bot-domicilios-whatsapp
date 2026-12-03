@@ -161,6 +161,7 @@
   }
 
   let categoriaActiva = null;
+  function alturaNav() { const n = document.querySelector("nav"); return n ? n.offsetHeight : 0; }
   function dibujar() {
     const { unidades, suma } = totales();
     const bloqueado = !carta.abierto && !carta.puede_programar || carta.pausado;
@@ -180,22 +181,22 @@
       hijos.push(el("nav", {}, carta.categorias.map((c) =>
         el("button", { type: "button", class: c.nombre === categoriaActiva ? "activa" : "", onclick: () => {
           categoriaActiva = c.nombre;
-          const destino = document.getElementById("c-" + c.nombre);
           dibujar();
-          const nuevo = document.getElementById("c-" + c.nombre);
-          if (nuevo) nuevo.scrollIntoView({ behavior: "smooth", block: "start" });
+          const nuevo = document.getElementById("c-" + carta.categorias.indexOf(c));
+          if (nuevo) window.scrollTo({ top: nuevo.getBoundingClientRect().top + window.scrollY - alturaNav(), behavior: "smooth" });
         } }, c.nombre))));
     }
     for (const c of carta.categorias) {
-      hijos.push(el("section", { id: "c-" + c.nombre }, el("h2", {}, c.nombre), c.productos.map(tarjeta)));
+      hijos.push(el("section", { id: "c-" + carta.categorias.indexOf(c) }, el("h2", {}, c.nombre), c.productos.map(tarjeta)));
     }
+    hijos.push(el("button", { type: "button", class: "subir", "aria-label": "Volver arriba", onclick: () => window.scrollTo({ top: 0, behavior: "smooth" }) }, "↑"));
     hijos.push(el("div", { class: "barra" },
       el("div", { class: "total" }, el("small", {}, unidades ? unidades + (unidades === 1 ? " producto · aprox." : " productos · aprox.") : "Tu pedido está vacío"),
         el("strong", {}, plata(suma))),
       el("button", { type: "button", disabled: enviando || !unidades || bloqueado, onclick: enviar }, enviando ? "Enviando…" : "Enviar pedido")));
     const y = window.scrollY;
     raiz.replaceChildren(...hijos);
-    window.scrollTo(0, y);
+    window.scrollTo({ top: y, behavior: "instant" });   // "instant" evita que se anime y pelee con el dedo del cliente
   }
 
   async function cargar(conservar) {
