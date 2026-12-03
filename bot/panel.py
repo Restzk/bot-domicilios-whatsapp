@@ -105,7 +105,7 @@ def cabeceras(respuesta):
 
 @bp.app_context_processor
 def para_plantillas():
-    if request.blueprint == "sitio":  # páginas públicas: sin sesión ni cookie (y funcionan sin PANEL_SECRET_KEY)
+    if request.blueprint in ("sitio", "carta"):  # páginas públicas: sin sesión ni cookie (y funcionan sin PANEL_SECRET_KEY)
         return {}
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(32)
@@ -490,6 +490,8 @@ def _leer_formulario_negocio(negocio, form):
     if recoger["activo"] and not direccion_local:
         errores.append("Para ofrecer 'recoger en el local' escribe la dirección del local.")
     nuevo["recoger"] = recoger
+
+    nuevo["carta_web"] = bool(form.get("carta_web"))
 
     # Fudo (las llaves NO van aquí: se ponen en el servidor)
     domicilio_fudo = (form.get("fudo_domicilio") or "").strip()

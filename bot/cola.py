@@ -28,14 +28,26 @@ def _seguro(funcion, *args):
         log.exception("Error en un trabajo de la cola (%s)", getattr(funcion, "__name__", funcion))
 
 
+def _fila(clave):
+    if not _filas:
+        _filas.extend(ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"cola-{i}") for i in range(FILAS))
+    return _filas[zlib.crc32(str(clave).encode()) % FILAS]
+
+
 def encolar(clave, funcion, *args):
     """Ejecuta funcion(*args) en segundo plano, en la fila que le toca a "clave" (normalmente el teléfono)."""
     if os.environ.get("COLA_SINCRONA") == "1":
         _seguro(funcion, *args)
         return
-    if not _filas:
-        _filas.extend(ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"cola-{i}") for i in range(FILAS))
-    _filas[zlib.crc32(str(clave).encode()) % FILAS].submit(_seguro, funcion, *args)
+    _fila(clave).submit(_seguro, funcion, *args)
+
+
+def ejecutar_y_esperar(clave, funcion, *args, timeout=20):
+    """Como encolar, pero espera el resultado y lo devuelve (si falla, lanza el error). Sirve para que lo que llega por
+    la web (la carta) pase por la MISMA fila que los mensajes de WhatsApp de ese cliente: nunca se pisan."""
+    if os.environ.get("COLA_SINCRONA") == "1":
+        return funcion(*args)
+    return _fila(clave).submit(funcion, *args).result(timeout=timeout)
 
 
 # Tras un fork (gunicorn con --preload) las filas heredadas apuntan a hilos que no existen en el hijo: los trabajos

@@ -15,12 +15,13 @@ Atajos y extras:
 En cualquier momento puede mandar su ubicación de WhatsApp (ver recibir_ubicacion).
 El estado de cada cliente se guarda en la base de datos, no en memoria.
 """
+import copy
 import json
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from . import config, db, fudo, horario, ingredientes, notificaciones, pagos, textos, whatsapp, zonas
+from . import carta, config, db, fudo, horario, ingredientes, notificaciones, pagos, textos, whatsapp, zonas
 from .calculos import (POR_GPS, distancia_km, domicilio, extras_elegidos, items_del_carrito, leer_ubicacion,
                        leer_valor, mitad_elegida, opciones_mitad, plata, sabores_elegidos, subtotal, total, usa_gps, zona_de)
 
@@ -264,12 +265,24 @@ def _elegir_zona(negocio_id, negocio, n, ahora, s):
 
 
 def _pedir_datos(negocio_id, negocio, s):
-    """Después de elegir los productos: el nombre (o lo que sigue, si ya lo dio)."""
-    if "nombre" in s:  # volvió a agregar productos, o repitió un pedido: ya tenemos su nombre
+    """Después de elegir los productos: el nombre (o lo que sigue, si ya lo dio). A un cliente que ya compró no se
+    le vuelve a pedir el nombre, y se le ofrece su última dirección."""
+    bienvenida, previos = "", None
+    if "nombre" not in s and s.get("tel"):
+        pedido = db.ultimo_pedido_vendido(negocio_id, s["tel"])
+        if pedido is not None and pedido["nombre"]:
+            previos = _datos_de_entrega(negocio, pedido)
+            s["nombre"] = pedido["nombre"]
+            bienvenida = f"¡Hola de nuevo, {s['nombre']}! 😊\n\n"
+    if "nombre" in s:  # volvió a agregar productos, o repitió un pedido, o ya había comprado: tenemos su nombre
         if s.get("recoger"):  # sin domicilio no se miran los sellos, así que el teléfono no hace falta
-            return _ir_a_pago(negocio_id, negocio, None, s)
+            respuesta, s = _ir_a_pago(negocio_id, negocio, s.get("tel"), s)
+            return bienvenida + respuesta, s
+        pregunta = _ofrecer_misma_direccion(negocio_id, negocio, previos, s) if previos else None
+        if pregunta:
+            return bienvenida + pregunta, s
         s["estado"] = "ZONA"
-        return _texto_zonas(negocio_id, negocio), s
+        return bienvenida + _texto_zonas(negocio_id, negocio), s
     s["estado"] = "NOMBRE"
     return "¡Perfecto! ¿A nombre de quién va el pedido?", s
 
@@ -552,6 +565,98 @@ def _pedir_persona(negocio_id, negocio, telefono, ahora, s):
     return textos.texto_persona(negocio, horario.esta_abierto(negocio, ahora), pidiendo), s
 
 
+# ---------------------------------------------------------------- carta web (ver carta.py)
+PEDIR_EN_EL_CHAT = ("chat", "pedir aqui", "pedir aquí", "por aqui", "por aquí", "pedir por chat", "pedir en el chat")
+
+
+def _con_carta_abierta(negocio_id, negocio, telefono, t, s):
+    """El cliente recibió el botón de la carta y todavía no la ha enviado. Puede pedir lo de siempre ("repetir"),
+    pasarse al chat (escribe "chat": vuelve el menú de siempre) o, con cualquier otra cosa, se le recuerda el botón.
+    Un número suelto no se toma como producto: no ha visto la lista con números."""
+    if t in ("repetir", "lo de siempre", "lo mismo"):
+        s.pop("carta_web", None)
+        return _repetir(negocio_id, negocio, telefono, s)
+    if t in PEDIR_EN_EL_CHAT:
+        s.pop("carta_web", None)
+        if ofrece_recoger(negocio):
+            s["estado"] = "TIPO"
+            return "💬 ¡Listo, pedimos por aquí!\n\n" + texto_tipo_de_pedido(negocio), s
+        return "💬 ¡Listo, pedimos por aquí!\n\n" + _menu(negocio_id, negocio, s), s
+    return carta.mensaje_con_enlace(negocio_id, telefono, s["sesion"],
+                                    "Para pedir, abre la carta con el botón de abajo 🙂"), s
+
+
+def recibir_pedido_web(negocio_id, telefono, sesion, lineas, quitados, recoger, ahora=None):
+    """Lo que llega de la carta web (ya validado por carta.validar_pedido): arma el carrito del cliente y sigue con
+    lo que falta (sugerencia, nombre, dirección, pago). Devuelve {"estado", "respuesta" | "mensaje"}:
+    "ok" (con el WhatsApp para el cliente), "vencido" (la conversación ya no es esa), "ya" (ese pedido ya se
+    recibió: p. ej. tocó "Enviar" dos veces) o "cerrado"/"pausado"."""
+    negocio = config.NEGOCIOS[negocio_id]
+    ahora = ahora or horario.ahora_en(negocio)
+    resultado = {}
+
+    def procesar(s):
+        if s is None or s.get("sesion") != sesion:
+            resultado.update(estado="vencido", mensaje="Este link ya venció. Escribe *hola* en WhatsApp y te mando uno nuevo.")
+            return None, s
+        if not s.get("carta_web"):
+            resultado.update(estado="ya", mensaje="Ya recibimos tu pedido. Vuelve a WhatsApp para terminarlo 🙂")
+            return None, s
+        abierto = horario.esta_abierto(negocio, ahora)
+        if not abierto and not negocio["horario"]:
+            resultado.update(estado="cerrado", mensaje=horario.mensaje_cerrado(negocio))
+            return None, s
+        if db.esta_pausado(negocio_id):
+            resultado.update(estado="pausado", mensaje="En este momento no estamos recibiendo pedidos por alta demanda 🙏 Intenta en un rato.")
+            return None, s
+        original, s = s, copy.deepcopy(s)  # si algo falla a medias, la conversación queda como estaba
+        s["tel"] = telefono
+        if not abierto:
+            s["solo_programado"] = True
+        if recoger and ofrece_recoger(negocio):
+            s["recoger"] = True
+        else:
+            s.pop("recoger", None)
+        s["carrito"], s["extras"], s["sabores"], s["mitades"], s["cambios"] = {}, {}, {}, {}, {}
+        for linea in lineas:
+            num = linea["num"]
+            if num not in negocio["menu"]:  # el dueño lo borró en este instante
+                continue
+            s["carrito"][num] = linea["cantidad"]
+            if linea["extras"]:
+                s["extras"][str(num)] = linea["extras"]
+            if linea["sabores"]:
+                s["sabores"][str(num)] = linea["sabores"]
+            if linea["mitad"] is not None:
+                s["mitades"][str(num)] = linea["mitad"]
+            if linea["cambios"]:  # la página le mostró "hoy sale con..." antes de enviar
+                s["cambios"][str(num)] = ingredientes.descripcion_del_cambio(linea["cambios"])
+        s.pop("carta_web", None)
+        s.pop("producto", None)
+        s.pop("categoria", None)
+        s["estado"] = "MENU"
+        if not s["carrito"]:
+            resultado.update(estado="error", mensaje="Tu pedido quedó vacío. Recarga la página.")
+            return None, original
+        avisos = ""
+        if quitados:
+            avisos = "😔 Se agotó mientras elegías: " + ", ".join(quitados) + ". Lo quité de tu pedido.\n\n"
+        siguiente, s = _terminar_de_elegir(negocio_id, negocio, s)
+        resumen = (f"✅ ¡Recibí tu pedido de la carta!\n{_texto_carrito(negocio, s)}\n"
+                   f"🧾 Productos: {plata(subtotal(negocio, s))}\n\n")
+        if s.get("solo_programado"):
+            resumen += "⏰ Estamos cerrados: al final te pido la hora para programarlo.\n\n"
+        resultado.update(estado="ok", respuesta=avisos + resumen + siguiente)
+        return None, s
+
+    pagos.expirar_si_toca()
+    s = db.cargar_sesion(negocio_id, telefono)
+    _, s = procesar(s)
+    if s is not None:
+        db.guardar_sesion(negocio_id, telefono, s)
+    return resultado
+
+
 # ---------------------------------------------------------------- "repetir" (lo de siempre)
 def _armar_repeticion(negocio_id, negocio, telefono):
     """El último pedido vendido del cliente, armado con el menú de HOY: {carrito, extras, nombre, zona, direccion}.
@@ -581,14 +686,34 @@ def _armar_repeticion(negocio_id, negocio, telefono):
             mitades[str(num)] = por_nombre[it["mitad"]]
     if not carrito:
         return None
+    return {"carrito": carrito, "extras": extras, "sabores": sabores, "mitades": mitades,
+            **_datos_de_entrega(negocio, pedido)}
+
+
+def _datos_de_entrega(negocio, pedido):
+    """Nombre, zona y dirección con los que el cliente pidió la última vez: {nombre, zona, km, ubicacion, direccion, recoger}."""
     zona = next((n for n, z in negocio["zonas"].items() if z["nombre"] == pedido["zona"]), None)
     km = None
     local, cliente = leer_ubicacion(negocio.get("ubicacion_local")), leer_ubicacion(pedido["ubicacion"])
     if zona is None and usa_gps(negocio) and local and cliente:  # la vez pasada se cobró por distancia
         zona, km = POR_GPS, distancia_km(local, cliente)
-    return {"carrito": carrito, "extras": extras, "sabores": sabores, "mitades": mitades, "nombre": pedido["nombre"], "zona": zona, "km": km,
-            "ubicacion": pedido["ubicacion"],
+    return {"nombre": pedido["nombre"], "zona": zona, "km": km, "ubicacion": pedido["ubicacion"],
             "direccion": pedido["direccion"], "recoger": bool(pedido["recoger"])}
+
+
+def _ofrecer_misma_direccion(negocio_id, negocio, plan, s):
+    """Si la dirección de la última vez sigue sirviendo (zona abierta, pedido mínimo cumplido), la deja puesta y
+    pregunta si la usa. None si no se puede ofrecer."""
+    zona = zona_de(negocio, plan) if plan["zona"] else None
+    abierta = zona and zonas.disponible(negocio_id, negocio, plan["zona"], horario.ahora_en(negocio), plan["km"])[0]
+    if not (zona and abierta and plan["direccion"] and subtotal(negocio, s) >= zona["minimo"]):
+        return None
+    s["zona"], s["direccion"] = plan["zona"], plan["direccion"]
+    if plan["zona"] == POR_GPS:
+        s["km"], s["ubicacion"] = plan["km"], plan["ubicacion"]
+    s["estado"] = "MISMA_DIRECCION"
+    return (f"¿Lo enviamos a la misma dirección?\n📍 {zona['nombre']}, {plan['direccion']}\n\n"
+            "1. Sí, a esa dirección\n2. Otra dirección")
 
 
 def _texto_carrito(negocio, s):
@@ -608,15 +733,9 @@ def _repetir(negocio_id, negocio, telefono, s):
     if s.get("recoger"):
         respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
         return texto + "🏃 Lo recoges en el local.\n\n" + respuesta, s
-    zona = zona_de(negocio, plan) if plan["zona"] else None
-    abierta = zona and zonas.disponible(negocio_id, negocio, plan["zona"], horario.ahora_en(negocio), plan["km"])[0]
-    if zona and abierta and plan["direccion"] and subtotal(negocio, s) >= zona["minimo"]:
-        s["zona"], s["direccion"] = plan["zona"], plan["direccion"]
-        if plan["zona"] == POR_GPS:
-            s["km"], s["ubicacion"] = plan["km"], plan["ubicacion"]
-        s["estado"] = "MISMA_DIRECCION"
-        return (texto + f"¿Lo enviamos a la misma dirección?\n📍 {zona['nombre']}, {plan['direccion']}\n\n"
-                "1. Sí, a esa dirección\n2. Otra dirección"), s
+    pregunta = _ofrecer_misma_direccion(negocio_id, negocio, plan, s)
+    if pregunta:
+        return texto + pregunta, s
     s["estado"] = "ZONA"
     return texto + _texto_zonas(negocio_id, negocio), s
 
@@ -769,7 +888,10 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                       f"{textos.texto_aviso_privacidad(negocio)}"
                       "👤 Si en algún momento prefieres que te atienda alguien del equipo, escribe *asesor*.\n\n"
                       + extra)
-        if ofrece_recoger(negocio):  # primero: ¿domicilio o recoger? (o hablar con un asesor)
+        if carta.disponible(negocio):  # el cliente arma todo en la carta web (ahí mismo elige domicilio o recoger)
+            nueva["carta_web"] = True
+            saludo = carta.mensaje_con_enlace(negocio_id, telefono, nueva["sesion"], bienvenida.rstrip())
+        elif ofrece_recoger(negocio):  # primero: ¿domicilio o recoger? (o hablar con un asesor)
             nueva["estado"] = "TIPO"
             saludo = bienvenida + texto_tipo_de_pedido(negocio)
         else:
@@ -777,10 +899,14 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         # El sticker de bienvenida (si el restaurante puso uno) sale antes del saludo
         return whatsapp.con_sticker(saludo, negocio.get("sticker")), nueva
 
+    s["tel"] = telefono  # lo usan los pasos que buscan datos del cliente (nombre y dirección guardados)
     cambio = _ajustar_a_cambios_del_menu(negocio_id, negocio, s)
     if cambio:
         return cambio, s
     estado = s["estado"]
+
+    if s.get("carta_web") and estado == "MENU":  # esperando que arme su pedido en la carta web
+        return _con_carta_abierta(negocio_id, negocio, telefono, t, s)
 
     toque = ADICION_DE_LISTA.fullmatch(t)
     if toque:
