@@ -878,6 +878,10 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if n == 0 or t in ("entera", "toda", "no", "nada", "sola", "una sola"):
             (s.get("mitades") or {}).pop(str(num), None)
             return _despues_de_sabores(negocio_id, negocio, s)
+        if n is None and t:  # también vale escribir el sabor: "pepperoni", "tres carnes"
+            por_nombre = [o for o in opciones if negocio["menu"][o]["nombre"].partition(" · ")[0].lower() == t]
+            if len(por_nombre) == 1:
+                n = opciones.index(por_nombre[0]) + 1
         if n is not None and 1 <= n <= len(opciones):
             otra = opciones[n - 1]
             if otra in agotados:

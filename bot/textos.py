@@ -203,10 +203,11 @@ def texto_mitades(negocio, num, unidades=1):
     item = negocio["menu"][num]
     opciones = opciones_mitad(negocio, num)
     aplica = f" (aplica a tus {unidades} pizzas)" if unidades > 1 else ""
-    lineas = [f"🍕 Tu *{item['nombre']}*{aplica} puede ser entera o mitad y mitad con otro sabor.", "",
-              f"0. Entera, solo {item['nombre']}"]
-    lineas += [f"{i + 1}. Mitad {negocio['menu'][n]['nombre'].partition(' · ')[0]}" for i, n in enumerate(opciones)]
-    lineas += ["", "Escribe *0* para entera, o el *número* del sabor de la otra mitad."]
+    base = item["nombre"].partition(" · ")[0]
+    lineas = [f"🍕 *{item['nombre']}*{aplica}: puedes pedirla entera o con *dos sabores diferentes* (mitad y mitad).", "",
+              f"0. Entera, solo {base}"]
+    lineas += [f"{i + 1}. Mitad {base} + mitad {negocio['menu'][n]['nombre'].partition(' · ')[0]}" for i, n in enumerate(opciones)]
+    lineas += ["", f"Escribe *0* para entera, o el *número* (o el nombre) del sabor que va en la otra mitad."]
     return "\n".join(lineas)
 
 

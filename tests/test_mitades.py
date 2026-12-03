@@ -27,7 +27,7 @@ class TestMitades(Base):
     def test_pregunta_entera_o_mitad_y_mitad(self):
         r = self.di("hola", "1", "1")  # producto 1, 1 unidad
         self.assertIn("mitad y mitad", r)
-        self.assertIn("2. Mitad Napolitana", r)  # solo los de su categoría
+        self.assertIn("2. Mitad Hawaiana + mitad Napolitana", r)  # solo los de su categoría
         self.assertNotIn("Porción", r)
         self.assertEqual(self.sesion()["estado"], "MITADES")
 
