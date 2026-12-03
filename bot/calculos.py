@@ -46,9 +46,51 @@ def extras_elegidos(negocio, s, num):
     return elegidas
 
 
+def sabores_elegidos(negocio, s, num):
+    """Los sabores que el cliente eligió para el producto num (una bola cada uno, se pueden repetir).
+    Solo valen si el producto los pide ("bolas") y cada sabor existe HOY en su lista: si el dueño cambió los
+    sabores mientras el cliente elegía, no se guarda nada inventado."""
+    item = negocio["menu"].get(num, {})
+    bolas = item.get("bolas") or 0
+    lista = (s.get("sabores") or {}).get(str(num)) or []
+    if not bolas or len(lista) != bolas or any(x not in (item.get("sabores") or []) for x in lista):
+        return []
+    return list(lista)
+
+
+def opciones_mitad(negocio, num):
+    """Los productos que pueden ser la otra mitad de una pizza (mitad y mitad): los demás de SU categoría.
+    Solo si el producto lo permite ("mitades": true). Lista de números de producto, en el orden del menú."""
+    item = negocio["menu"].get(num, {})
+    if not item.get("mitades") or not item.get("categoria"):
+        return []
+    return [n for n, otro in negocio["menu"].items()
+            if n != num and otro.get("categoria") == item["categoria"] and otro.get("mitades")]
+
+
+def mitad_elegida(negocio, s, num):
+    """El número del producto que el cliente eligió como segunda mitad de num, o None (pizza entera).
+    Solo vale si HOY sigue siendo una opción válida (el dueño pudo cambiar el menú mientras elegía)."""
+    otra = (s.get("mitades") or {}).get(str(num))
+    return otra if isinstance(otra, int) and otra in opciones_mitad(negocio, num) else None
+
+
+def nombre_mitades(a, b):
+    """("Hawaiana · Junior", "Pepperoni · Junior") -> "Hawaiana / Pepperoni · Junior"."""
+    base_a, _, tam_a = a.partition(" · ")
+    base_b, _, tam_b = b.partition(" · ")
+    if tam_a and tam_a == tam_b:
+        return f"{base_a} / {base_b} · {tam_a}"
+    return f"{a} / {b}"
+
+
 def precio_unidad(negocio, s, num):
-    """Precio de una unidad del producto con sus adiciones."""
-    return negocio["menu"][num]["precio"] + sum(a["precio"] for a in extras_elegidos(negocio, s, num))
+    """Precio de una unidad del producto con sus adiciones. Una pizza mitad y mitad vale lo de la más cara."""
+    base = negocio["menu"][num]["precio"]
+    otra = mitad_elegida(negocio, s, num)
+    if otra is not None:
+        base = max(base, negocio["menu"][otra]["precio"])
+    return base + sum(a["precio"] for a in extras_elegidos(negocio, s, num))
 
 
 def subtotal(negocio, s):
@@ -135,6 +177,12 @@ def items_del_carrito(negocio, s):
     for num, cant in s["carrito"].items():
         it = {"num": num, "nombre": negocio["menu"][num]["nombre"], "cantidad": cant,
               "precio": precio_unidad(negocio, s, num)}
+        sabores = sabores_elegidos(negocio, s, num)
+        if sabores:
+            it["sabores"] = sabores
+        otra = mitad_elegida(negocio, s, num)
+        if otra is not None:
+            it["mitad"] = negocio["menu"][otra]["nombre"]
         extras = extras_elegidos(negocio, s, num)
         if extras:
             it["extras"] = extras

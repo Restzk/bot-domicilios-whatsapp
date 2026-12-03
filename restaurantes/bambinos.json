@@ -774,7 +774,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "16": {
    "nombre": "Jamón y Queso · Junior",
@@ -825,7 +826,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "17": {
    "nombre": "Napolitana · Junior",
@@ -876,7 +878,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "18": {
    "nombre": "Vegetariana · Junior",
@@ -927,7 +930,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "19": {
    "nombre": "Tres Carnes · Junior",
@@ -978,7 +982,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "20": {
    "nombre": "Jamón y Pollo · Junior",
@@ -1029,7 +1034,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "21": {
    "nombre": "Champiñones · Junior",
@@ -1080,7 +1086,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "22": {
    "nombre": "Pollo con Champiñones · Junior",
@@ -1131,7 +1138,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "23": {
    "nombre": "Colombiana · Junior",
@@ -1182,7 +1190,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "24": {
    "nombre": "Zamba · Junior",
@@ -1233,7 +1242,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "25": {
    "nombre": "Pepperoni · Junior",
@@ -1284,7 +1294,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "26": {
    "nombre": "Tres Carnes Especial · Junior",
@@ -1335,7 +1346,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "27": {
    "nombre": "BBQ · Junior",
@@ -1386,7 +1398,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "28": {
    "nombre": "Mexicana · Junior",
@@ -1437,7 +1450,8 @@
      "nombre": "Maduro",
      "precio": 8500
     }
-   ]
+   ],
+   "mitades": true
   },
   "29": {
    "nombre": "Hawaiana · Mediana",
@@ -1488,7 +1502,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "30": {
    "nombre": "Jamón y Queso · Mediana",
@@ -1539,7 +1554,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "31": {
    "nombre": "Napolitana · Mediana",
@@ -1590,7 +1606,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "32": {
    "nombre": "Vegetariana · Mediana",
@@ -1641,7 +1658,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "33": {
    "nombre": "Tres Carnes · Mediana",
@@ -1692,7 +1710,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "34": {
    "nombre": "Jamón y Pollo · Mediana",
@@ -1743,7 +1762,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "35": {
    "nombre": "Champiñones · Mediana",
@@ -1794,7 +1814,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "36": {
    "nombre": "Pollo con Champiñones · Mediana",
@@ -1845,7 +1866,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "37": {
    "nombre": "Colombiana · Mediana",
@@ -1896,7 +1918,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "38": {
    "nombre": "Zamba · Mediana",
@@ -1947,7 +1970,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "39": {
    "nombre": "Pepperoni · Mediana",
@@ -1998,7 +2022,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "40": {
    "nombre": "Tres Carnes Especial · Mediana",
@@ -2049,7 +2074,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "41": {
    "nombre": "BBQ · Mediana",
@@ -2100,7 +2126,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "42": {
    "nombre": "Mexicana · Mediana",
@@ -2151,7 +2178,8 @@
      "nombre": "Maduro",
      "precio": 9500
     }
-   ]
+   ],
+   "mitades": true
   },
   "43": {
    "nombre": "Hawaiana · Familiar",
@@ -2202,7 +2230,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "44": {
    "nombre": "Jamón y Queso · Familiar",
@@ -2253,7 +2282,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "45": {
    "nombre": "Napolitana · Familiar",
@@ -2304,7 +2334,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "46": {
    "nombre": "Vegetariana · Familiar",
@@ -2355,7 +2386,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "47": {
    "nombre": "Tres Carnes · Familiar",
@@ -2406,7 +2438,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "48": {
    "nombre": "Jamón y Pollo · Familiar",
@@ -2457,7 +2490,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "49": {
    "nombre": "Champiñones · Familiar",
@@ -2508,7 +2542,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "50": {
    "nombre": "Pollo con Champiñones · Familiar",
@@ -2559,7 +2594,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "51": {
    "nombre": "Colombiana · Familiar",
@@ -2610,7 +2646,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "52": {
    "nombre": "Zamba · Familiar",
@@ -2661,7 +2698,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "53": {
    "nombre": "Pepperoni · Familiar",
@@ -2712,7 +2750,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "54": {
    "nombre": "Tres Carnes Especial · Familiar",
@@ -2763,7 +2802,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "55": {
    "nombre": "BBQ · Familiar",
@@ -2814,7 +2854,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "56": {
    "nombre": "Mexicana · Familiar",
@@ -2865,7 +2906,8 @@
      "nombre": "Maduro",
      "precio": 12500
     }
-   ]
+   ],
+   "mitades": true
   },
   "57": {
    "nombre": "Bambinos",
@@ -2895,110 +2937,22 @@
   "62": {
    "nombre": "Salchibambinos",
    "precio": 8500,
-   "categoria": "Salchipapas",
-   "adiciones": [
-    {
-     "nombre": "Salsa roja",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa rosada",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa showy",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa de piña",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa de ajo",
-     "precio": 0
-    }
-   ]
+   "categoria": "Salchipapas"
   },
   "63": {
    "nombre": "Salchibambinos Especial",
    "precio": 17000,
-   "categoria": "Salchipapas",
-   "adiciones": [
-    {
-     "nombre": "Salsa roja",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa rosada",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa showy",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa de piña",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa de ajo",
-     "precio": 0
-    }
-   ]
+   "categoria": "Salchipapas"
   },
   "64": {
    "nombre": "Salchibambinos Burguer",
    "precio": 20000,
-   "categoria": "Salchipapas",
-   "adiciones": [
-    {
-     "nombre": "Salsa roja",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa rosada",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa showy",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa de piña",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa de ajo",
-     "precio": 0
-    }
-   ]
+   "categoria": "Salchipapas"
   },
   "65": {
    "nombre": "Salchibambinos Ranchera",
    "precio": 25000,
    "categoria": "Salchipapas",
-   "adiciones": [
-    {
-     "nombre": "Salsa roja",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa rosada",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa showy",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa de piña",
-     "precio": 0
-    },
-    {
-     "nombre": "Salsa de ajo",
-     "precio": 0
-    }
-   ],
    "ingredientes": [
     "carne desmechada"
    ]
@@ -3029,9 +2983,23 @@
    "categoria": "Perros Calientes"
   },
   "71": {
-   "nombre": "Helado de mandarina",
-   "precio": 6000,
+   "nombre": "Vaso de Helado Sencillo",
+   "precio": 4500,
    "categoria": "Helados",
+   "descripcion": "1 bola de helado, salsas dulces, barquillo, 1 topping",
+   "bolas": 1,
+   "sabores": [
+    "Mandarina",
+    "Chocolate",
+    "Brownie",
+    "Macadamia",
+    "Vainilla",
+    "Ron pasas",
+    "Maracuyá y lulo",
+    "3 leches",
+    "Frutos rojos",
+    "Capuchino"
+   ],
    "adiciones": [
     {
      "nombre": "Maní",
@@ -3061,16 +3029,27 @@
      "nombre": "Coco rallado",
      "precio": 500
     }
-   ],
-   "ingredientes": [
-    "mandarina"
    ],
    "incluidas": 1
   },
   "72": {
-   "nombre": "Helado de chocolate",
-   "precio": 6000,
+   "nombre": "Vaso de Helado Doble",
+   "precio": 6500,
    "categoria": "Helados",
+   "descripcion": "2 bolas de helado, salsas dulces, barquillo, 1 topping",
+   "bolas": 2,
+   "sabores": [
+    "Mandarina",
+    "Chocolate",
+    "Brownie",
+    "Macadamia",
+    "Vainilla",
+    "Ron pasas",
+    "Maracuyá y lulo",
+    "3 leches",
+    "Frutos rojos",
+    "Capuchino"
+   ],
    "adiciones": [
     {
      "nombre": "Maní",
@@ -3100,16 +3079,27 @@
      "nombre": "Coco rallado",
      "precio": 500
     }
-   ],
-   "ingredientes": [
-    "chocolate"
    ],
    "incluidas": 1
   },
   "73": {
-   "nombre": "Helado de brownie",
-   "precio": 6000,
+   "nombre": "Super Vaso de Helado",
+   "precio": 13000,
    "categoria": "Helados",
+   "descripcion": "5 bolas de helado, salsas dulces, barquillo, 1 topping",
+   "bolas": 5,
+   "sabores": [
+    "Mandarina",
+    "Chocolate",
+    "Brownie",
+    "Macadamia",
+    "Vainilla",
+    "Ron pasas",
+    "Maracuyá y lulo",
+    "3 leches",
+    "Frutos rojos",
+    "Capuchino"
+   ],
    "adiciones": [
     {
      "nombre": "Maní",
@@ -3139,16 +3129,27 @@
      "nombre": "Coco rallado",
      "precio": 500
     }
-   ],
-   "ingredientes": [
-    "brownie"
    ],
    "incluidas": 1
   },
   "74": {
-   "nombre": "Helado de macadamia",
-   "precio": 6000,
+   "nombre": "Cucurucho Sencillo",
+   "precio": 4500,
    "categoria": "Helados",
+   "descripcion": "1 bola de helado, salsas dulces",
+   "bolas": 1,
+   "sabores": [
+    "Mandarina",
+    "Chocolate",
+    "Brownie",
+    "Macadamia",
+    "Vainilla",
+    "Ron pasas",
+    "Maracuyá y lulo",
+    "3 leches",
+    "Frutos rojos",
+    "Capuchino"
+   ],
    "adiciones": [
     {
      "nombre": "Maní",
@@ -3178,16 +3179,26 @@
      "nombre": "Coco rallado",
      "precio": 500
     }
-   ],
-   "ingredientes": [
-    "macadamia"
-   ],
-   "incluidas": 1
+   ]
   },
   "75": {
-   "nombre": "Helado de vainilla",
-   "precio": 6000,
+   "nombre": "Cucurucho Doble",
+   "precio": 6500,
    "categoria": "Helados",
+   "descripcion": "2 bolas de helado, salsas dulces",
+   "bolas": 2,
+   "sabores": [
+    "Mandarina",
+    "Chocolate",
+    "Brownie",
+    "Macadamia",
+    "Vainilla",
+    "Ron pasas",
+    "Maracuyá y lulo",
+    "3 leches",
+    "Frutos rojos",
+    "Capuchino"
+   ],
    "adiciones": [
     {
      "nombre": "Maní",
@@ -3217,16 +3228,26 @@
      "nombre": "Coco rallado",
      "precio": 500
     }
-   ],
-   "ingredientes": [
-    "vainilla"
-   ],
-   "incluidas": 1
+   ]
   },
   "76": {
-   "nombre": "Helado de ron pasas",
-   "precio": 6000,
+   "nombre": "Estrella",
+   "precio": 12000,
    "categoria": "Helados",
+   "descripcion": "3 bolas de helado, salsas dulces, barquillo, 1 topping",
+   "bolas": 3,
+   "sabores": [
+    "Mandarina",
+    "Chocolate",
+    "Brownie",
+    "Macadamia",
+    "Vainilla",
+    "Ron pasas",
+    "Maracuyá y lulo",
+    "3 leches",
+    "Frutos rojos",
+    "Capuchino"
+   ],
    "adiciones": [
     {
      "nombre": "Maní",
@@ -3256,16 +3277,27 @@
      "nombre": "Coco rallado",
      "precio": 500
     }
-   ],
-   "ingredientes": [
-    "ron pasas"
    ],
    "incluidas": 1
   },
   "77": {
-   "nombre": "Helado de maracululo",
-   "precio": 6000,
+   "nombre": "Copa Queso",
+   "precio": 11000,
    "categoria": "Helados",
+   "descripcion": "1 bola de helado, queso, 1 topping, salsas dulces",
+   "bolas": 1,
+   "sabores": [
+    "Mandarina",
+    "Chocolate",
+    "Brownie",
+    "Macadamia",
+    "Vainilla",
+    "Ron pasas",
+    "Maracuyá y lulo",
+    "3 leches",
+    "Frutos rojos",
+    "Capuchino"
+   ],
    "adiciones": [
     {
      "nombre": "Maní",
@@ -3295,16 +3327,27 @@
      "nombre": "Coco rallado",
      "precio": 500
     }
-   ],
-   "ingredientes": [
-    "maracululo"
    ],
    "incluidas": 1
   },
   "78": {
-   "nombre": "Helado de 3 leches",
-   "precio": 6000,
+   "nombre": "Banana Split",
+   "precio": 13000,
    "categoria": "Helados",
+   "descripcion": "3 bolas de helado, banano, manzana, salsas dulces, barquillo, 1 topping",
+   "bolas": 3,
+   "sabores": [
+    "Mandarina",
+    "Chocolate",
+    "Brownie",
+    "Macadamia",
+    "Vainilla",
+    "Ron pasas",
+    "Maracuyá y lulo",
+    "3 leches",
+    "Frutos rojos",
+    "Capuchino"
+   ],
    "adiciones": [
     {
      "nombre": "Maní",
@@ -3334,87 +3377,6 @@
      "nombre": "Coco rallado",
      "precio": 500
     }
-   ],
-   "ingredientes": [
-    "3 leches"
-   ],
-   "incluidas": 1
-  },
-  "79": {
-   "nombre": "Helado de frutos rojos",
-   "precio": 6000,
-   "categoria": "Helados",
-   "adiciones": [
-    {
-     "nombre": "Maní",
-     "precio": 500
-    },
-    {
-     "nombre": "Chicles",
-     "precio": 500
-    },
-    {
-     "nombre": "Pepitas de colores",
-     "precio": 500
-    },
-    {
-     "nombre": "Chips de colores",
-     "precio": 500
-    },
-    {
-     "nombre": "Mini Oreo",
-     "precio": 500
-    },
-    {
-     "nombre": "Chips de chocolate",
-     "precio": 500
-    },
-    {
-     "nombre": "Coco rallado",
-     "precio": 500
-    }
-   ],
-   "ingredientes": [
-    "frutos rojos"
-   ],
-   "incluidas": 1
-  },
-  "80": {
-   "nombre": "Helado de capuchino",
-   "precio": 6000,
-   "categoria": "Helados",
-   "adiciones": [
-    {
-     "nombre": "Maní",
-     "precio": 500
-    },
-    {
-     "nombre": "Chicles",
-     "precio": 500
-    },
-    {
-     "nombre": "Pepitas de colores",
-     "precio": 500
-    },
-    {
-     "nombre": "Chips de colores",
-     "precio": 500
-    },
-    {
-     "nombre": "Mini Oreo",
-     "precio": 500
-    },
-    {
-     "nombre": "Chips de chocolate",
-     "precio": 500
-    },
-    {
-     "nombre": "Coco rallado",
-     "precio": 500
-    }
-   ],
-   "ingredientes": [
-    "capuchino"
    ],
    "incluidas": 1
   },
@@ -4303,8 +4265,9 @@
    "minutos_expira": 30
   }
  },
- "sugerencias": [
-  66,
-  75
- ]
+ "sugerencias": [],
+ "recoger": {
+  "activo": true,
+  "direccion": "Cra 32 #14c-05, Cali, Colombia"
+ }
 }

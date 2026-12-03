@@ -51,6 +51,9 @@ CODIGO_FUDO = re.compile(r"[0-9]{1,10}")  # los ids de producto de Fudo son solo
 HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MAX_CATEGORIA = whatsapp.MAX_TITULO  # para que el nombre se vea completo en la lista para tocar
 MAX_ADICIONES = 12                   # por producto (con más de 9, la lista de WhatsApp va por páginas)
+MAX_SABORES = 10                     # por producto: caben todos en una lista de WhatsApp (máximo 10 filas)
+MAX_BOLAS = 9                        # bolas de helado (sabores a elegir) por producto
+MAX_DESCRIPCION = 150                # el texto bajo el nombre del producto en el menú
 MAX_INGREDIENTES = 15                # por producto, para saber qué sale distinto si se acaba uno
 MAX_TARIFAS_KM = 6                   # filas de precios por distancia en el panel
 MAX_SUGERENCIAS = 3                  # productos que el bot puede ofrecer antes de cerrar (ofrece uno solo)
@@ -321,6 +324,20 @@ def _leer_ingredientes(texto):
     return lista if len(lista) <= MAX_INGREDIENTES else None
 
 
+def _leer_sabores(texto):
+    """"Chocolate, Vainilla, Ron pasas" -> ["Chocolate", "Vainilla", "Ron pasas"], o None si algo está mal."""
+    lista = []
+    for parte in (texto or "").split(","):
+        parte = " ".join(parte.split())
+        if not parte:
+            continue
+        if len(parte) > 24 or flujo.ENLACE.search(parte):  # 24: lo que cabe en el título de una lista de WhatsApp
+            return None
+        if parte.lower() not in (x.lower() for x in lista):
+            lista.append(parte)
+    return lista if len(lista) <= MAX_SABORES else None
+
+
 def _leer_producto(form, sufijo):
     """Un producto del formulario del menú, o None si algo está mal. La categoría y las adiciones son opcionales."""
     nombre = _texto(form.get(f"nombre_{sufijo}"), 60)
@@ -330,6 +347,11 @@ def _leer_producto(form, sufijo):
     codigo_fudo = (form.get(f"fudo_{sufijo}") or "").strip()
     lleva = _leer_ingredientes(form.get(f"ingredientes_{sufijo}"))
     incluidas = _entero(form.get(f"incluidas_{sufijo}") or "0", 0, MAX_ADICIONES)
+    bolas = _entero(form.get(f"bolas_{sufijo}") or "0", 0, MAX_BOLAS)
+    sabores = _leer_sabores(form.get(f"sabores_{sufijo}"))
+    descripcion = " ".join((form.get(f"descripcion_{sufijo}") or "").split())
+    if bolas is None or sabores is None or len(descripcion) > MAX_DESCRIPCION or flujo.ENLACE.search(descripcion):
+        return None
     if nombre is None or precio is None or len(categoria) > MAX_CATEGORIA or adiciones is None:
         return None
     if lleva is None or incluidas is None:
@@ -347,6 +369,11 @@ def _leer_producto(form, sufijo):
         producto["ingredientes"] = lleva
     if incluidas and adiciones:
         producto["incluidas"] = incluidas
+    if descripcion:
+        producto["descripcion"] = descripcion
+    if bolas and sabores:  # sin sabores no hay qué elegir: las bolas no se guardan
+        producto["bolas"] = bolas
+        producto["sabores"] = sabores
     return producto
 
 
@@ -367,8 +394,11 @@ def menu(negocio_id, negocio):
                 errores.append(f"Producto {num}: revisa el nombre, el precio, la categoría (máximo {MAX_CATEGORIA} letras) "
                                f"las adiciones (máximo {MAX_ADICIONES}, ej: Tocineta 3000, Sin cebolla), "
                                f"las incluidas (0 a {MAX_ADICIONES}), los ingredientes (máximo {MAX_INGREDIENTES}, "
-                               "separados por coma) y el código de Fudo (solo números).")
+                               "separados por coma), la descripción (máximo {MAX_DESCRIPCION} letras, sin enlaces), las bolas (0 a {MAX_BOLAS}), "
+                               f"los sabores (máximo {MAX_SABORES}, de hasta 24 letras, separados por coma) y el código de Fudo (solo números).")
                 continue
+            if nuevo["menu"][num].get("mitades"):  # no está en el formulario: se conserva tal cual
+                producto["mitades"] = True
             nuevo["menu"][num] = producto
             agotados[num] = bool(request.form.get(f"agotado_{num}"))
         if request.form.get("nombre_nuevo"):

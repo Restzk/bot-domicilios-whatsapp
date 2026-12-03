@@ -1,6 +1,6 @@
 """
 FLUJO: la conversación. Es una máquina de estados:
-MENU -> [REEMPLAZO] -> CANTIDAD -> [ADICIONES] -> (de vuelta a MENU) -> [SUGERENCIA] -> NOMBRE -> ZONA -> DIRECCION -> PAGO
+MENU -> [REEMPLAZO] -> CANTIDAD -> [SABORES] -> [ADICIONES] -> (de vuelta a MENU) -> [SUGERENCIA] -> NOMBRE -> ZONA -> DIRECCION -> PAGO
     -> [EFECTIVO] -> CONFIRMAR -> FIN
 Atajos y extras:
   - "repetir" (al saludar): arma el último pedido con los precios de HOY y pregunta si va a la misma dirección
@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import config, db, fudo, horario, ingredientes, notificaciones, pagos, textos, whatsapp, zonas
 from .calculos import (POR_GPS, distancia_km, domicilio, extras_elegidos, items_del_carrito, leer_ubicacion,
-                       leer_valor, plata, subtotal, total, usa_gps, zona_de)
+                       leer_valor, mitad_elegida, opciones_mitad, plata, sabores_elegidos, subtotal, total, usa_gps, zona_de)
 
 MAX_TEXTO = 500       # nadie necesita más para pedir; corta mensajes gigantes
 MAX_NOMBRE = 60
@@ -45,6 +45,8 @@ OPCION_DE_LISTA = re.compile(r"lista:(producto|productos|categoria|categorias|te
 # lista vieja (de otro producto) no marca por error una adición del producto actual
 ADICION_DE_LISTA = re.compile(
     r"lista:adicion:([0-9]{1,4}):([0-9]{1,2})|lista:adiciones:([0-9]{1,4}):(listo|nada|pagina:[0-9]{1,2})")
+# Toque en la lista de sabores (ver textos.texto_sabores); lleva el número del producto por la misma razón
+SABOR_DE_LISTA = re.compile(r"lista:sabor:([0-9]{1,4}):([0-9]{1,2})")
 LISTO = ("listo", "ya", "eso es todo", "nada mas", "nada más", "seguir")
 # Saludos: "buenas", "buenas tardes", "hola buenas noches", "buen día, quiero pedir"... Un mensaje cuenta como saludo
 # si TODAS sus palabras son de saludo (así "buenas" en una dirección no reinicia nada) y al menos una es un saludo
@@ -181,7 +183,8 @@ def sugerencias_del_negocio(negocio):
     lista = negocio.get("sugerencias")
     if lista is None and negocio.get("sugerencia"):
         lista = [negocio["sugerencia"]]
-    return [num for num in lista or [] if num in negocio["menu"]]
+    # Los productos que piden sabores no se ofrecen: se agregan de una vez, sin preguntar cuáles
+    return [num for num in lista or [] if num in negocio["menu"] and not _pide_sabores(negocio["menu"][num])]
 
 
 def _sugerencia(negocio_id, negocio, s):
@@ -288,7 +291,7 @@ def _ir_a_pago(negocio_id, negocio, telefono, s):
 def _opcion_de_lista(negocio_id, negocio, elegida, estado, s):
     """El cliente tocó una opción de una lista. Puede ser una lista vieja del chat: por eso solo sirve mientras
     está eligiendo productos (si no, "Pizza" podría quedar guardado como su nombre o su dirección)."""
-    if estado not in ("MENU", "REEMPLAZO", "CANTIDAD", "ADICIONES"):
+    if estado not in ("MENU", "REEMPLAZO", "CANTIDAD", "SABORES", "MITADES", "ADICIONES"):
         return "Esa lista ya pasó 🙂 Responde a la última pregunta, o escribe *hola* para empezar de nuevo.", s
     s["estado"] = "MENU"
     accion, a, b = elegida.groups()
@@ -323,6 +326,60 @@ def _adiciones_marcadas(negocio, s, num):
     """Los índices de adiciones que el cliente tiene marcados para el producto num, solo los que existen hoy."""
     cuantas = len(negocio["menu"][num].get("adiciones") or [])
     return sorted({i for i in (s.get("extras") or {}).get(str(num)) or [] if isinstance(i, int) and 0 <= i < cuantas})
+
+
+def _pide_sabores(item):
+    return bool(item.get("bolas") and item.get("sabores"))
+
+
+def _despues_de_cantidad(negocio_id, negocio, s):
+    """Con la cantidad ya elegida: si el producto lleva bolas de helado, se eligen los sabores; si tiene
+    adiciones, se preguntan; si no, queda agregado."""
+    num = s["producto"]
+    item = negocio["menu"][num]
+    if _pide_sabores(item):
+        s["estado"] = "SABORES"
+        s.setdefault("sabores", {})[str(num)] = []  # si lo pide otra vez, se eligen de nuevo
+        return textos.texto_sabores(negocio, num, [], s["carrito"][num]), s
+    if opciones_mitad(negocio, num):  # pizza: ¿entera o mitad y mitad?
+        s["estado"] = "MITADES"
+        (s.get("mitades") or {}).pop(str(num), None)  # si la pide otra vez, se elige de nuevo
+        return textos.texto_mitades(negocio, num, s["carrito"][num]), s
+    return _despues_de_sabores(negocio_id, negocio, s)
+
+
+def _despues_de_sabores(negocio_id, negocio, s):
+    num = s["producto"]
+    if negocio["menu"][num].get("adiciones"):  # este producto tiene adiciones u opciones
+        s["estado"] = "ADICIONES"
+        return textos.texto_adiciones(negocio, num, s["carrito"][num], _adiciones_marcadas(negocio, s, num)), s
+    return _agregado(negocio_id, negocio, s)
+
+
+def _elegir_sabores(negocio_id, negocio, num, indices, s):
+    """Suma los sabores (índices desde 0) a la bola que se está eligiendo. Al completar todas las bolas sigue
+    con las adiciones. Los números que no existen se rechazan sin guardar nada."""
+    item = negocio["menu"][num]
+    sabores = item.get("sabores") or []
+    bolas = item.get("bolas") or 1
+    llevados = list((s.get("sabores") or {}).get(str(num)) or [])
+    if not indices or any(not 0 <= i < len(sabores) for i in indices) or len(llevados) + len(indices) > bolas:
+        return ("Ese sabor no está 😅 Elige uno de la lista.\n\n"
+                + textos.texto_sabores(negocio, num, llevados, s["carrito"].get(num, 1))), s
+    llevados += [sabores[i] for i in indices]
+    s.setdefault("sabores", {})[str(num)] = llevados
+    if len(llevados) < bolas:
+        return (f"✅ {textos.sabores_en_texto([sabores[i] for i in indices])}\n\n"
+                + textos.texto_sabores(negocio, num, llevados, s["carrito"].get(num, 1))), s
+    respuesta, s = _despues_de_sabores(negocio_id, negocio, s)
+    return f"✅ Sabores: {textos.sabores_en_texto(llevados)}\n\n{respuesta}", s
+
+
+def _tocar_sabor(negocio_id, negocio, toque, estado, s):
+    num = s.get("producto")
+    if estado != "SABORES" or int(toque.group(1)) != num or num not in negocio["menu"]:
+        return "Esa lista ya pasó 🙂 Responde a la última pregunta, o escribe *hola* para empezar de nuevo.", s
+    return _elegir_sabores(negocio_id, negocio, num, [int(toque.group(2)) - 1], s)
 
 
 def _tocar_adicion(negocio_id, negocio, toque, estado, s):
@@ -393,6 +450,8 @@ def _quitar_agotados(negocio_id, negocio, s):
     for num in quitados:
         del s["carrito"][num]
         (s.get("extras") or {}).pop(str(num), None)
+        (s.get("sabores") or {}).pop(str(num), None)
+        (s.get("mitades") or {}).pop(str(num), None)
         (s.get("cambios") or {}).pop(str(num), None)
     return [negocio["menu"][num]["nombre"] for num in quitados]
 
@@ -449,7 +508,7 @@ def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
     s["carrito"] = {num: cant for num, cant in s["carrito"].items() if num in negocio["menu"]}
     # Se guardan los del carrito y el del producto que está eligiendo (aceptó el cambio y aún no dice cuántas)
     vigentes = set(s["carrito"]) | {s.get("producto")}
-    for campo in ("extras", "cambios"):
+    for campo in ("extras", "sabores", "mitades", "cambios"):
         if s.get(campo):
             s[campo] = {k: v for k, v in s[campo].items() if k.isdigit() and int(k) in vigentes}
     if s.get("categoria") not in textos.categorias(negocio) or not textos.usa_categorias(negocio):
@@ -457,7 +516,7 @@ def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
     if not s["carrito"] and s["estado"] not in ("MENU", "REEMPLAZO", "CANTIDAD"):
         s["estado"] = "MENU"
         return "El menú cambió y tu pedido quedó vacío 😅 Elige de nuevo.\n\n" + _menu(negocio_id, negocio, s)
-    if s["estado"] in ("REEMPLAZO", "CANTIDAD", "ADICIONES") and s["producto"] not in negocio["menu"]:
+    if s["estado"] in ("REEMPLAZO", "CANTIDAD", "SABORES", "MITADES", "ADICIONES") and s["producto"] not in negocio["menu"]:
         s["estado"] = "MENU"
         return "Ese producto ya no está en el menú. Elige otro.\n\n" + _menu(negocio_id, negocio, s)
     if "zona" in s and zona_de(negocio, s) is None:  # borró el barrio, o cambió los precios por km
@@ -503,7 +562,7 @@ def _armar_repeticion(negocio_id, negocio, telefono):
         return None
     agotados = db.agotados(negocio_id) | _con_cambios(negocio_id, negocio)
     por_nombre = {item["nombre"]: num for num, item in negocio["menu"].items()}
-    carrito, extras = {}, {}
+    carrito, extras, sabores, mitades = {}, {}, {}, {}
     for it in json.loads(pedido["items"]):
         num = it.get("num")
         if num not in negocio["menu"] or negocio["menu"][num]["nombre"] != it["nombre"]:
@@ -516,6 +575,10 @@ def _armar_repeticion(negocio_id, negocio, telefono):
         indices = [adiciones.index(nombre) for nombre in nombres if nombre in adiciones]
         if indices:
             extras[str(num)] = indices
+        if it.get("sabores"):  # solo si siguen siendo válidos con el menú de hoy (ver sabores_elegidos)
+            sabores[str(num)] = list(it["sabores"])
+        if it.get("mitad") in por_nombre:  # la otra mitad de la pizza (se revalida con el menú de hoy)
+            mitades[str(num)] = por_nombre[it["mitad"]]
     if not carrito:
         return None
     zona = next((n for n, z in negocio["zonas"].items() if z["nombre"] == pedido["zona"]), None)
@@ -523,13 +586,13 @@ def _armar_repeticion(negocio_id, negocio, telefono):
     local, cliente = leer_ubicacion(negocio.get("ubicacion_local")), leer_ubicacion(pedido["ubicacion"])
     if zona is None and usa_gps(negocio) and local and cliente:  # la vez pasada se cobró por distancia
         zona, km = POR_GPS, distancia_km(local, cliente)
-    return {"carrito": carrito, "extras": extras, "nombre": pedido["nombre"], "zona": zona, "km": km,
+    return {"carrito": carrito, "extras": extras, "sabores": sabores, "mitades": mitades, "nombre": pedido["nombre"], "zona": zona, "km": km,
             "ubicacion": pedido["ubicacion"],
             "direccion": pedido["direccion"], "recoger": bool(pedido["recoger"])}
 
 
 def _texto_carrito(negocio, s):
-    return "\n".join(f"• {cant} x {textos.nombre_con_extras(negocio['menu'][num]['nombre'], extras_elegidos(negocio, s, num))}"
+    return "\n".join(f"• {cant} x {textos.nombre_con_extras(negocio['menu'][num]['nombre'], extras_elegidos(negocio, s, num), sabores_elegidos(negocio, s, num), textos.nombre_mitad(negocio, s, num))}"
                      for num, cant in s["carrito"].items())
 
 
@@ -539,7 +602,7 @@ def _repetir(negocio_id, negocio, telefono, s):
         return "No encontré un pedido anterior tuyo para repetir 🙂 Elige del menú.\n\n" + _menu(negocio_id, negocio, s), s
     if s["estado"] == "TIPO":  # todavía no eligió: igual que la última vez (si el local sigue dejando recoger)
         s["recoger"] = plan["recoger"] and ofrece_recoger(negocio)
-    s.update(carrito=plan["carrito"], extras=plan["extras"], nombre=plan["nombre"])
+    s.update(carrito=plan["carrito"], extras=plan["extras"], sabores=plan["sabores"], mitades=plan["mitades"], nombre=plan["nombre"])
     s.pop("categoria", None)
     texto = f"🔁 ¡Listo! Tu pedido de siempre:\n{_texto_carrito(negocio, s)}\n\n"
     if s.get("recoger"):
@@ -722,6 +785,9 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     toque = ADICION_DE_LISTA.fullmatch(t)
     if toque:
         return _tocar_adicion(negocio_id, negocio, toque, estado, s)
+    toque = SABOR_DE_LISTA.fullmatch(t)
+    if toque:
+        return _tocar_sabor(negocio_id, negocio, toque, estado, s)
     elegida = OPCION_DE_LISTA.fullmatch(t)
     if elegida:
         return _opcion_de_lista(negocio_id, negocio, elegida, estado, s)
@@ -794,11 +860,33 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return _menu(negocio_id, negocio, s).con_texto(texto, texto), s
         if n is not None and 1 <= n and ya_lleva + n <= MAX_POR_PRODUCTO:
             s["carrito"][num] = ya_lleva + n
-            if negocio["menu"][num].get("adiciones"):  # este producto tiene adiciones u opciones
-                s["estado"] = "ADICIONES"
-                return textos.texto_adiciones(negocio, num, s["carrito"][num], _adiciones_marcadas(negocio, s, num)), s
-            return _agregado(negocio_id, negocio, s)
+            return _despues_de_cantidad(negocio_id, negocio, s)
         return f"Dime una cantidad válida (máximo {MAX_POR_PRODUCTO - ya_lleva}).", s
+
+    if estado == "SABORES":
+        num = s["producto"]
+        if LISTA_NUMEROS.fullmatch(t):
+            return _elegir_sabores(negocio_id, negocio, num, [int(x) - 1 for x in re.findall(r"[0-9]+", t)], s)
+        return ("Escribe el *número* del sabor, o toca *Ver sabores*.\n\n"
+                + textos.texto_sabores(negocio, num, (s.get("sabores") or {}).get(str(num)) or [],
+                                       s["carrito"].get(num, 1))), s
+
+    if estado == "MITADES":
+        num = s["producto"]
+        opciones = opciones_mitad(negocio, num)
+        agotados = db.agotados(negocio_id)
+        if n == 0 or t in ("entera", "toda", "no", "nada", "sola", "una sola"):
+            (s.get("mitades") or {}).pop(str(num), None)
+            return _despues_de_sabores(negocio_id, negocio, s)
+        if n is not None and 1 <= n <= len(opciones):
+            otra = opciones[n - 1]
+            if otra in agotados:
+                return ("Ese sabor se agotó 😕 Elige otro.\n\n" + textos.texto_mitades(negocio, num, s["carrito"].get(num, 1))), s
+            s.setdefault("mitades", {})[str(num)] = otra
+            nombre = textos.nombre_mitades(negocio["menu"][num]["nombre"], negocio["menu"][otra]["nombre"])
+            respuesta, s = _despues_de_sabores(negocio_id, negocio, s)
+            return f"🍕 Mitad y mitad: {nombre}\n\n{respuesta}", s
+        return ("Esa opción no está 😅\n\n" + textos.texto_mitades(negocio, num, s["carrito"].get(num, 1))), s
 
     if estado == "ADICIONES":
         num = s["producto"]

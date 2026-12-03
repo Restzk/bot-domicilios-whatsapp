@@ -8,6 +8,8 @@
   <p class="suave">Con más de 10 productos y al menos 2 categorías, el cliente elige primero la categoría (por ejemplo, Pizzas o Bebidas). Con menos, los ve todos juntos.</p>
   <p class="suave"><strong>Adiciones:</strong> lo que el cliente le puede agregar al producto, separado por comas y con su precio. Sin precio es gratis, y sirve para opciones: <em>Tocineta 3000, Queso extra 2500, Sin cebolla</em>. Máximo 12.
     <strong>Incluidas:</strong> cuántas adiciones van sin costo (un helado que "viene con 1 topping" lleva 1; desde la segunda se cobran).</p>
+  <p class="suave"><strong>Descripción:</strong> el texto que ve el cliente bajo el producto (ej: <em>1 bola de helado, salsas dulces, barquillo, 1 topping</em>).
+    <strong>Bolas y Sabores:</strong> para helados. Con <em>Bolas</em> = 2 y los sabores separados por coma (máximo 10), el cliente elige 2 sabores de la lista (pueden repetirse) antes de las adiciones. Sin sabores no se pregunta nada.</p>
   <p class="suave"><strong>Ingredientes:</strong> lo que lleva el producto, separado por comas (ej: <em>carne desmechada, papa, queso</em>). Si se acaba uno, escríbele al bot <em>agotado carne desmechada por pollo desmechado</em>: a quien pida un producto que lo lleve, el bot le avisa con qué sale y le pregunta si lo quiere así. El nombre del producto también cuenta: "Hamburguesa con tocineta" lleva tocineta.</p>
   <p class="suave"><strong>Código Fudo:</strong> el número del producto en Fudo, para que los pedidos pagados lleguen solos a tu caja. El administrador puede llenarlos de una vez con <em>python admin.py fudo</em>.</p>
   <datalist id="categorias">
@@ -16,7 +18,7 @@
     {% endfor %}
   </datalist>
   <table class="responsiva">
-    <thead><tr><th>#</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Adiciones</th><th>Incluidas</th><th>Ingredientes</th><th>Código Fudo</th><th>Agotado</th><th>Borrar</th></tr></thead>
+    <thead><tr><th>#</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Adiciones</th><th>Incluidas</th><th>Descripción</th><th>Bolas</th><th>Sabores</th><th>Ingredientes</th><th>Código Fudo</th><th>Agotado</th><th>Borrar</th></tr></thead>
     {% for num, item in negocio.menu.items() %}
     <tr>
       <td><strong>{{ num }}</strong></td>
@@ -25,6 +27,9 @@
       <td><input type="text" name="precio_{{ num }}" value="{{ item.precio }}" inputmode="numeric" required></td>
       <td><input type="text" name="adiciones_{{ num }}" value="{% for a in item.adiciones or [] %}{{ a.nombre }}{% if a.precio %} {{ a.precio }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}" maxlength="400" placeholder="Opcional" aria-label="Adiciones del producto {{ num }}"></td>
       <td><input type="text" name="incluidas_{{ num }}" value="{{ item.incluidas or 0 }}" inputmode="numeric" maxlength="1" aria-label="Adiciones incluidas sin costo en el producto {{ num }}"></td>
+      <td><input type="text" name="descripcion_{{ num }}" value="{{ item.descripcion or '' }}" maxlength="150" placeholder="Opcional" aria-label="Descripción del producto {{ num }}"></td>
+      <td><input type="text" name="bolas_{{ num }}" value="{{ item.bolas or 0 }}" inputmode="numeric" maxlength="1" aria-label="Bolas de helado del producto {{ num }}"></td>
+      <td><input type="text" name="sabores_{{ num }}" value="{{ (item.sabores or []) | join(', ') }}" maxlength="400" placeholder="Opcional" aria-label="Sabores del producto {{ num }}"></td>
       <td><input type="text" name="ingredientes_{{ num }}" value="{{ (item.ingredientes or []) | join(', ') }}" maxlength="600" placeholder="Opcional" aria-label="Ingredientes del producto {{ num }}"></td>
       <td><input type="text" name="fudo_{{ num }}" value="{{ item.fudo_id or '' }}" inputmode="numeric" maxlength="10" placeholder="Opcional" aria-label="Código de Fudo del producto {{ num }}"></td>
       <td><label><input type="checkbox" name="agotado_{{ num }}" {{ "checked" if num in agotados }}> agotado</label></td>
@@ -38,6 +43,9 @@
       <td><input type="text" name="precio_nuevo" placeholder="Precio" inputmode="numeric"></td>
       <td><input type="text" name="adiciones_nuevo" placeholder="Adiciones (opcional)" maxlength="400"></td>
       <td><input type="text" name="incluidas_nuevo" placeholder="0" inputmode="numeric" maxlength="1"></td>
+      <td><input type="text" name="descripcion_nuevo" placeholder="Descripción (opcional)" maxlength="150"></td>
+      <td><input type="text" name="bolas_nuevo" placeholder="0" inputmode="numeric" maxlength="1"></td>
+      <td><input type="text" name="sabores_nuevo" placeholder="Sabores (opcional)" maxlength="400"></td>
       <td><input type="text" name="ingredientes_nuevo" placeholder="Ingredientes (opcional)" maxlength="600"></td>
       <td><input type="text" name="fudo_nuevo" placeholder="Código Fudo" inputmode="numeric" maxlength="10"></td>
       <td colspan="2"></td>

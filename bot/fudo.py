@@ -181,8 +181,11 @@ def armar_venta(negocio, pedido):
         atributos = {"quantity": it["cantidad"], "price": it.get("precio", producto.get("precio", 0)),
                      # uuid fijo por pedido y renglón: si Fudo lo usa para no duplicar, un reenvío no duplica
                      "uuid": uuid_fijo(pedido["negocio_id"], pedido["id"], i)}
-        if extras:
-            atributos["comment"] = _texto_seguro(f"+ {extras}", MAX_COMENTARIO)
+        sabores = ", ".join(it.get("sabores") or [])
+        mitad = f"MITAD Y MITAD con {it['mitad']}" if it.get("mitad") else ""
+        nota = " | ".join(x for x in (mitad, f"Sabores: {sabores}" if sabores else "", f"+ {extras}" if extras else "") if x)
+        if nota:
+            atributos["comment"] = _texto_seguro(nota, MAX_COMENTARIO)
         operaciones.append({"op": "add", "data": {
             "type": "Item", "attributes": atributos,
             "relationships": {"product": {"data": {"type": "Product", "id": codigo}},

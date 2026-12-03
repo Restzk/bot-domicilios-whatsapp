@@ -3,7 +3,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from . import config, pagos
-from .calculos import descuento_cupon, domicilio, extras_elegidos, plata, precio_unidad, subtotal, total, zona_de
+from .calculos import (descuento_cupon, domicilio, extras_elegidos, mitad_elegida, nombre_mitades, opciones_mitad, plata,
+                       precio_unidad, sabores_elegidos, subtotal,
+                       total, zona_de)
 from .whatsapp import MAX_FILAS, MAX_TITULO, ConLista, fila
 
 MAX_SIN_CATEGORIAS = 10  # hasta esta cantidad de productos se muestran todos juntos, sin pasar por categorías
@@ -31,7 +33,8 @@ def _encabezado(negocio):
 def _linea_producto(num, item, agotados):
     if num in agotados:
         return f"{num}. ~{item['nombre']}~ - AGOTADO"
-    return f"{num}. {item['nombre']} - {plata(item['precio'])}"
+    descripcion = f"\n   _{item['descripcion']}_" if item.get("descripcion") else ""
+    return f"{num}. {item['nombre']} - {plata(item['precio'])}{descripcion}"
 
 
 def texto_menu(negocio, agotados=()):
@@ -75,6 +78,8 @@ def _filas_productos(negocio, numeros, agotados):
         item = negocio["menu"][num]
         # Si el nombre no cabe en el título, se ve completo en la descripción
         detalle = plata(item["precio"]) if len(item["nombre"]) <= MAX_TITULO else f"{plata(item['precio'])} · {item['nombre']}"
+        if item.get("descripcion") and len(item["nombre"]) <= MAX_TITULO:  # el resto se corta con "…"
+            detalle += f" · {item['descripcion']}"
         filas.append(fila(f"lista:producto:{num}", item["nombre"], detalle))
     return filas
 
@@ -166,16 +171,48 @@ def texto_cambio(negocio, s):
     return ""
 
 
-def nombre_con_extras(nombre, extras):
-    """"Hamburguesa" + [Tocineta, Sin cebolla] -> "Hamburguesa (+ Tocineta, Sin cebolla)"."""
+def sabores_en_texto(sabores):
+    """["Chocolate", "Vainilla", "Chocolate"] -> "2 Chocolate, Vainilla" (las repetidas se juntan)."""
+    cuenta = {}
+    for sabor in sabores:
+        cuenta[sabor] = cuenta.get(sabor, 0) + 1
+    return ", ".join(f"{c} {x}" if c > 1 else x for x, c in cuenta.items())
+
+
+def nombre_con_extras(nombre, extras, sabores=None, mitad=None):
+    """"Hamburguesa" + [Tocineta, Sin cebolla] -> "Hamburguesa (+ Tocineta, Sin cebolla)".
+    Con sabores (helados): "Vaso Doble [Chocolate, Vainilla] (+ Maní)".
+    Con mitad (pizza mitad y mitad): "Hawaiana / Pepperoni · Junior"."""
+    if mitad:
+        nombre = nombre_mitades(nombre, mitad)
+    if sabores:
+        nombre = f"{nombre} [{sabores_en_texto(sabores)}]"
     if not extras:
         return nombre
     return f"{nombre} (+ {', '.join(e['nombre'] for e in extras)})"
 
 
+def nombre_mitad(negocio, s, num):
+    """El nombre de la segunda mitad que el cliente eligió para la pizza num, o None si va entera."""
+    otra = mitad_elegida(negocio, s, num)
+    return negocio["menu"][otra]["nombre"] if otra is not None else None
+
+
+def texto_mitades(negocio, num, unidades=1):
+    """¿Entera o mitad y mitad? Escribe 0 para entera, o el número del sabor de la otra mitad."""
+    item = negocio["menu"][num]
+    opciones = opciones_mitad(negocio, num)
+    aplica = f" (aplica a tus {unidades} pizzas)" if unidades > 1 else ""
+    lineas = [f"🍕 Tu *{item['nombre']}*{aplica} puede ser entera o mitad y mitad con otro sabor.", "",
+              f"0. Entera, solo {item['nombre']}"]
+    lineas += [f"{i + 1}. Mitad {negocio['menu'][n]['nombre'].partition(' · ')[0]}" for i, n in enumerate(opciones)]
+    lineas += ["", "Escribe *0* para entera, o el *número* del sabor de la otra mitad."]
+    return "\n".join(lineas)
+
+
 def texto_item(it):
     """Una línea de un pedido guardado: "2 x Hamburguesa (+ Tocineta)". it viene de pedidos.items (JSON)."""
-    return f"{it['cantidad']} x {nombre_con_extras(it['nombre'], it.get('extras'))}"
+    return f"{it['cantidad']} x {nombre_con_extras(it['nombre'], it.get('extras'), it.get('sabores'), it.get('mitad'))}"
 
 
 BOTON_ADICIONES = "Ver opciones"
@@ -232,6 +269,28 @@ def texto_adiciones(negocio, num, unidades=1, elegidos=(), pagina=1):
     return ConLista("\n".join(lineas), cuerpo, filas, BOTON_ADICIONES)
 
 
+def texto_sabores(negocio, num, elegidos=(), unidades=1):
+    """La pregunta de sabores de un producto con bolas de helado: una lista para tocar, una bola por toque
+    (los sabores se pueden repetir). elegidos: los sabores ya tocados, en orden. También se puede escribir el
+    número (o varios, "1,3"). Son hasta 10 sabores: caben todos en una lista de WhatsApp."""
+    item = negocio["menu"][num]
+    sabores = item.get("sabores") or []
+    bolas = item.get("bolas") or 1
+    ya = len(elegidos)
+    aplica = f" (aplica a tus {unidades} unidades)" if unidades > 1 else ""
+    pregunta = f"🍨 Elige el sabor de la bola {ya + 1} de {bolas} de tu *{item['nombre']}*{aplica}."
+    llevas = ("\n🧾 Llevas: " + sabores_en_texto(elegidos)) if elegidos else ""
+    lineas = [pregunta + llevas, ""] + [f"{i + 1}. {x}" for i, x in enumerate(sabores)]
+    lineas += ["", "Escribe el *número* del sabor" + (f" (o varios separados por coma, hasta {bolas - ya})"
+                                                       if bolas - ya > 1 else "") + "."]
+    filas = [fila(f"lista:sabor:{num}:{i + 1}", x) for i, x in enumerate(sabores[:MAX_FILAS])]
+    cuerpo = pregunta + llevas + "\n\nToca *Ver sabores* y elige uno."
+    return ConLista("\n".join(lineas), cuerpo, filas, BOTON_SABORES)
+
+
+BOTON_SABORES = "Ver sabores"
+
+
 def hora_local(negocio, utc_iso):
     """"2026-11-15T00:30:00+00:00" -> "sáb 7:30 p. m." en la hora del negocio."""
     momento = datetime.fromisoformat(utc_iso).astimezone(ZoneInfo(negocio["zona_horaria"]))
@@ -254,7 +313,8 @@ def tiempo_recoger(negocio):
 def texto_resumen(negocio, s, hay_cupones=False):
     lineas = ["🧾 *Resumen de tu pedido*"]
     for num, cant in s["carrito"].items():
-        nombre = nombre_con_extras(negocio["menu"][num]["nombre"], extras_elegidos(negocio, s, num))
+        nombre = nombre_con_extras(negocio["menu"][num]["nombre"], extras_elegidos(negocio, s, num),
+                                   sabores_elegidos(negocio, s, num), nombre_mitad(negocio, s, num))
         lineas.append(f"• {cant} x {nombre} = {plata(precio_unidad(negocio, s, num) * cant)}")
     if s.get("recoger"):
         entrega = f"🏃 Lo recoges en: {direccion_local(negocio)}"
