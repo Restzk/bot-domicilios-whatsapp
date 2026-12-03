@@ -36,3 +36,8 @@ def encolar(clave, funcion, *args):
     if not _filas:
         _filas.extend(ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"cola-{i}") for i in range(FILAS))
     _filas[zlib.crc32(str(clave).encode()) % FILAS].submit(_seguro, funcion, *args)
+
+
+# Tras un fork (gunicorn con --preload) las filas heredadas apuntan a hilos que no existen en el hijo: los trabajos
+# se encolarían y nadie los correría jamás. Se descartan para que el hijo cree las suyas.
+os.register_at_fork(after_in_child=_filas.clear)

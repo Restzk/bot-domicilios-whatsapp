@@ -160,7 +160,12 @@ def crear_app():
     if os.environ.get("DEMO") == "1":  # solo con: python demo.py (nunca en el servidor real)
         from bot import demo
         demo.registrar(app)
-    tareas.iniciar()  # respaldo diario y vencimiento de links, en segundo plano
+    if tareas.bajo_gunicorn():
+        # gunicorn puede importar la app en el maestro antes del fork: el worker arranca las tareas
+        # (gunicorn.conf.py). Esta visita es solo el respaldo por si ese archivo no se cargara.
+        app.before_request(tareas.iniciar)
+    else:
+        tareas.iniciar()  # respaldo diario y vencimiento de links, en segundo plano
     return app
 
 

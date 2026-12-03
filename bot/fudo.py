@@ -52,6 +52,15 @@ _tokens = {}                   # negocio_id -> (token, vence_en_segundos_epoch)
 _candado = threading.Lock()
 
 
+def _candado_nuevo_tras_fork():
+    """Si otro hilo tenía el candado en el instante del fork, el hijo lo heredaría cerrado para siempre."""
+    global _candado
+    _candado = threading.Lock()
+
+
+os.register_at_fork(after_in_child=_candado_nuevo_tras_fork)
+
+
 class ErrorFudo(Exception):
     """reintentar: vale la pena volver a intentar (Fudo saturado o caído).
     dudoso: se cortó DESPUÉS de mandar; pudo quedar creado en Fudo (no se reintenta solo)."""
