@@ -98,7 +98,10 @@ def exportar(negocio_id):
 
 def importar(negocio_id, ruta):
     with open(ruta, encoding="utf-8") as f:
-        datos = negocios.desde_json(f.read())  # valida que sea JSON y ajusta las llaves numéricas
+        try:
+            datos = negocios.desde_json(f.read())  # valida que sea JSON y el menú, y ajusta las llaves numéricas
+        except ValueError as e:
+            sys.exit(f"El archivo no es válido: {e}. No se cambió nada.")
     for campo in ("nombre", "menu", "zonas", "horario", "pagos"):
         if campo not in datos:
             sys.exit(f"Al archivo le falta el campo '{campo}'.")
