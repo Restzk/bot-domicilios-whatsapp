@@ -393,7 +393,11 @@ def menu(negocio_id, negocio):
             for e in errores:
                 flash(e)
         else:
-            negocios.guardar(negocio_id, nuevo)
+            try:
+                negocios.guardar(negocio_id, nuevo)
+            except ValueError as e:
+                flash(f"No se guardó el menú. {e}")
+                return redirect(url_for("panel.menu"))
             for num, agotado in agotados.items():
                 db.marcar_agotado(negocio_id, num, agotado)
             flash("✅ Menú guardado. Los clientes ya lo ven así.")
@@ -413,7 +417,11 @@ def datos_negocio(negocio_id, negocio):
             for e in errores:
                 flash(e)
         else:
-            negocios.guardar(negocio_id, nuevo)
+            try:
+                negocios.guardar(negocio_id, nuevo)
+            except ValueError as e:
+                flash(f"No se guardaron los datos. {e}")
+                return redirect(url_for("panel.datos_negocio"))
             if nuevo["dueno_telefono"] != negocio.get("dueno_telefono"):
                 db.bloquear_dueno(negocio_id)  # el número nuevo también tiene que poner el PIN
             flash("✅ Datos guardados.")
@@ -665,7 +673,11 @@ def _guardar_ajustes_clientes(negocio_id, negocio, form):
     nuevo["sellos_meta"] = meta
     nuevo["enlace_resenas"] = resenas or None
     nuevo["reporte_semanal"] = bool(form.get("reporte_semanal"))
-    negocios.guardar(negocio_id, nuevo)
+    try:
+        negocios.guardar(negocio_id, nuevo)
+    except ValueError as e:
+        flash(f"No se guardaron los ajustes. {e}")
+        return
     flash("✅ Ajustes guardados.")
 
 

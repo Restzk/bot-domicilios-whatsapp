@@ -80,9 +80,10 @@ def refrescar():
 def guardar(negocio_id, negocio):
     """Guarda (o crea) un negocio y lo aplica de inmediato en este proceso."""
     global _version
+    nuevo = desde_json(a_json(negocio))  # valida el menú antes de tocar la base: si falla, no se guarda nada
     _version = _nueva_version()
     db.guardar_negocio(negocio_id, a_json(negocio), _version)
-    config.NEGOCIOS[negocio_id] = desde_json(a_json(negocio))
+    config.NEGOCIOS[negocio_id] = nuevo
 
 
 def _es_entero(valor):
