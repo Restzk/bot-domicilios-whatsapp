@@ -345,6 +345,10 @@ def _leer_producto(form, sufijo):
         producto["ingredientes"] = lleva
     if incluidas and adiciones:
         producto["incluidas"] = incluidas
+    try:
+        negocios.validar_menu({0: producto})  # mismas reglas de precio que al cargar el menú
+    except ValueError:
+        return None
     return producto
 
 
