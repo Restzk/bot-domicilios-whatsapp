@@ -84,6 +84,28 @@ def guardar(negocio_id, negocio):
     config.NEGOCIOS[negocio_id] = desde_json(a_json(negocio))
 
 
+def _es_entero(valor):
+    return isinstance(valor, int) and not isinstance(valor, bool)
+
+
+def validar_menu(menu):
+    """Revisa los precios del menú; lanza ValueError si alguno es inválido."""
+    for pid, producto in menu.items():
+        nombre = producto.get("nombre", pid)
+        precio = producto.get("precio")
+        if not _es_entero(precio) or precio < 1:
+            raise ValueError(
+                f"El producto '{nombre}' tiene un precio inválido ({precio!r}): "
+                "debe ser un entero mayor o igual a 1.")
+        for adicion in producto.get("adiciones", []):
+            precio_ad = adicion.get("precio")
+            if not _es_entero(precio_ad) or precio_ad < 0:
+                raise ValueError(
+                    f"La adición '{adicion.get('nombre')}' del producto '{nombre}' "
+                    f"tiene un precio inválido ({precio_ad!r}): "
+                    "debe ser un entero mayor o igual a 0.")
+
+
 def plantilla(nombre, negocio_id):
     """Un negocio nuevo con datos de ejemplo para que el dueño los cambie desde el panel."""
     return {
