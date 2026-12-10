@@ -25,7 +25,7 @@ tiempo_paralelo_seg = 2400
 
 [andamiaje]
 # Comando de verificación por defecto (tests, linter o build). Cada tarea puede tener el suyo.
-verificacion = ".venv/Scripts/python.exe -m unittest discover -s tests -t ."
+verificacion = ".venv\\Scripts\\python.exe -m unittest discover -s tests -t ."
 tiempo_verificacion_seg = 600
 reintentos = 3
 max_tareas = 15
