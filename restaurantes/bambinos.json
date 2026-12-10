@@ -3419,12 +3419,12 @@
    "incluidas": 1
   },
   "81": {
-   "nombre": "Pavé de leche klim",
+   "nombre": "Pavé de leche Klim",
    "precio": 10000,
    "categoria": "Pavés"
   },
   "82": {
-   "nombre": "Pavé de milo",
+   "nombre": "Pavé de Milo",
    "precio": 10000,
    "categoria": "Pavés"
   },
@@ -3439,12 +3439,12 @@
    "categoria": "Pavés"
   },
   "85": {
-   "nombre": "Pavé de flips",
+   "nombre": "Pavé de Flips",
    "precio": 10000,
    "categoria": "Pavés"
   },
   "86": {
-   "nombre": "Pavé de chococrispi",
+   "nombre": "Pavé de Chococrispi",
    "precio": 10000,
    "categoria": "Pavés"
   },
@@ -3552,7 +3552,7 @@
    "incluidas": 3
   },
   "90": {
-   "nombre": "Fresas con crema y chocolate hershey's",
+   "nombre": "Fresas con crema y chocolate Hershey's",
    "precio": 15000,
    "categoria": "Fresas con crema",
    "adiciones": [
@@ -3599,6 +3599,477 @@
     "chocolate hershey's"
    ],
    "incluidas": 3
+  },
+  "91": {
+   "nombre": "Postobón Manzana 1.5 L",
+   "precio": 6500,
+   "categoria": "Bebidas 1.5 litros"
+  },
+  "92": {
+   "nombre": "Postobón Colombiana 1.5 L",
+   "precio": 6500,
+   "categoria": "Bebidas 1.5 litros"
+  },
+  "93": {
+   "nombre": "Postobón Uva 1.5 L",
+   "precio": 6500,
+   "categoria": "Bebidas 1.5 litros"
+  },
+  "94": {
+   "nombre": "Postobón Tamarindo 1.5 L",
+   "precio": 6500,
+   "categoria": "Bebidas 1.5 litros"
+  },
+  "95": {
+   "nombre": "Coca-Cola 1.5 L",
+   "precio": 8000,
+   "categoria": "Bebidas 1.5 litros"
+  },
+  "96": {
+   "nombre": "Postobón Manzana 2.5 L",
+   "precio": 8000,
+   "categoria": "Bebidas 2.5 litros"
+  },
+  "97": {
+   "nombre": "Postobón Colombiana 2.5 L",
+   "precio": 8000,
+   "categoria": "Bebidas 2.5 litros"
+  },
+  "98": {
+   "nombre": "Pepsi 2.5 L",
+   "precio": 8000,
+   "categoria": "Bebidas 2.5 litros"
+  },
+  "99": {
+   "nombre": "Postobón Manzana 400 ml",
+   "precio": 3500,
+   "categoria": "Bebidas personales"
+  },
+  "100": {
+   "nombre": "Postobón Colombiana 400 ml",
+   "precio": 3500,
+   "categoria": "Bebidas personales"
+  },
+  "101": {
+   "nombre": "Pepsi 400 ml",
+   "precio": 3500,
+   "categoria": "Bebidas personales"
+  },
+  "102": {
+   "nombre": "Postobón Uva 400 ml",
+   "precio": 3500,
+   "categoria": "Bebidas personales"
+  },
+  "103": {
+   "nombre": "Coca-Cola 400 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "104": {
+   "nombre": "Coca-Cola Zero 400 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "105": {
+   "nombre": "Premio 400 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "106": {
+   "nombre": "Quatro 400 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "107": {
+   "nombre": "Hit Mango 500 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "108": {
+   "nombre": "Hit Mora 500 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "109": {
+   "nombre": "Hit Tropical 500 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "110": {
+   "nombre": "Hit Naranja piña 500 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "111": {
+   "nombre": "Hit Lulo 500 ml",
+   "precio": 4000,
+   "categoria": "Bebidas personales"
+  },
+  "112": {
+   "nombre": "Econolitro Manzana",
+   "precio": 5500,
+   "categoria": "Econolitro"
+  },
+  "113": {
+   "nombre": "Econolitro Colombiana",
+   "precio": 5500,
+   "categoria": "Econolitro"
+  },
+  "114": {
+   "nombre": "Econolitro Uva",
+   "precio": 5500,
+   "categoria": "Econolitro"
+  },
+  "115": {
+   "nombre": "Econolitro Toronja",
+   "precio": 5500,
+   "categoria": "Econolitro"
+  },
+  "116": {
+   "nombre": "Econolitro Pepsi",
+   "precio": 5500,
+   "categoria": "Econolitro"
+  },
+  "117": {
+   "nombre": "Hit Mora 1 L",
+   "precio": 5500,
+   "categoria": "Hit caja 1 litro"
+  },
+  "118": {
+   "nombre": "Hit Mango 1 L",
+   "precio": 5500,
+   "categoria": "Hit caja 1 litro"
+  },
+  "119": {
+   "nombre": "Hit Tropical 1 L",
+   "precio": 5500,
+   "categoria": "Hit caja 1 litro"
+  },
+  "120": {
+   "nombre": "Hit Naranja piña 1 L",
+   "precio": 5500,
+   "categoria": "Hit caja 1 litro"
+  },
+  "121": {
+   "nombre": "Hit Lulo 1 L",
+   "precio": 5500,
+   "categoria": "Hit caja 1 litro"
+  },
+  "122": {
+   "nombre": "Cerveza Póker",
+   "precio": 5000,
+   "categoria": "Cervezas"
+  },
+  "123": {
+   "nombre": "Cerveza Club",
+   "precio": 5000,
+   "categoria": "Cervezas"
+  },
+  "124": {
+   "nombre": "Cerveza Light",
+   "precio": 5000,
+   "categoria": "Cervezas"
+  },
+  "125": {
+   "nombre": "H2O",
+   "precio": 3500,
+   "categoria": "Aguas"
+  },
+  "126": {
+   "nombre": "Agua en botella",
+   "precio": 2500,
+   "categoria": "Aguas"
+  },
+  "127": {
+   "nombre": "Agua con gas",
+   "precio": 2800,
+   "categoria": "Aguas"
+  },
+  "128": {
+   "nombre": "Vaso de Helado Sencillo",
+   "precio": 4500,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "incluidas": 1
+  },
+  "129": {
+   "nombre": "Vaso de Helado Doble",
+   "precio": 6500,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "incluidas": 1
+  },
+  "130": {
+   "nombre": "Super Vaso de Helado",
+   "precio": 13000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "incluidas": 1
+  },
+  "131": {
+   "nombre": "Cucurucho Sencillo",
+   "precio": 4500,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ]
+  },
+  "132": {
+   "nombre": "Cucurucho Doble",
+   "precio": 6500,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ]
+  },
+  "133": {
+   "nombre": "Estrella",
+   "precio": 12000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "incluidas": 1
+  },
+  "134": {
+   "nombre": "Copa Queso",
+   "precio": 11000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "incluidas": 1
+  },
+  "135": {
+   "nombre": "Banana Split",
+   "precio": 13000,
+   "categoria": "Helados",
+   "adiciones": [
+    {
+     "nombre": "Maní",
+     "precio": 500
+    },
+    {
+     "nombre": "Chicles",
+     "precio": 500
+    },
+    {
+     "nombre": "Pepitas de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de colores",
+     "precio": 500
+    },
+    {
+     "nombre": "Mini Oreo",
+     "precio": 500
+    },
+    {
+     "nombre": "Chips de chocolate",
+     "precio": 500
+    },
+    {
+     "nombre": "Coco rallado",
+     "precio": 500
+    }
+   ],
+   "incluidas": 1
   }
  },
  "horario": {
@@ -4299,6 +4770,7 @@
  },
  "pagos": {
   "efectivo": true,
+  "transferencia": "Nequi de Claudia Infante 🫡\n🔑 Llave: 0090786695\n📲 Nequi: 3147796818",
   "link": {
    "minutos_expira": 30
   }

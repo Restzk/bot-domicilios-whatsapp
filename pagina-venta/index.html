@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Bot que toma los pedidos de domicilio de tu restaurante por WhatsApp.">
+<title>Pedidos por WhatsApp</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+/* Layout: una hoja de venta de una columna; arriba la idea + una conversación real, abajo bloques cortos */
+:root {
+  --bg: #f6f7f4;
+  --surface: #ffffff;
+  --ink: #1d2a2a;
+  --muted: #566563;
+  --line: #d9dfdc;
+  --accent: #0f6b5c;
+  --accent-soft: #e2efeb;
+  --sun: #e9a23b;
+  --bubble-in: #ffffff;
+  --bubble-out: #dcefe8;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121918; --surface: #1a2321; --ink: #e8eeec; --muted: #9fb0ac; --line: #2c3936;
+    --accent: #5cc4ae; --accent-soft: #1d3430; --sun: #f0b45a; --bubble-in: #22302d; --bubble-out: #1f4038;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121918; --surface: #1a2321; --ink: #e8eeec; --muted: #9fb0ac; --line: #2c3936;
+  --accent: #5cc4ae; --accent-soft: #1d3430; --sun: #f0b45a; --bubble-in: #22302d; --bubble-out: #1f4038;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 17px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 40px 56px; display: grid; gap: 48px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; }
+h2 { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; font-weight: 600; }
+p { margin: 0; }
+.eyebrow { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); }
+.lead { font-size: 1.2rem; color: var(--muted); max-width: 34em; }
+
+/* Hero */
+.hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 40px; align-items: center; }
+.hero-text { display: grid; gap: 18px; min-width: 0; }
+.claims { display: flex; flex-wrap: wrap; gap: 8px; }
+.claim { background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 0.95rem; padding: 6px 12px; border-radius: 999px; }
+
+/* Chat */
+.chat { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 16px; display: grid; gap: 8px; font-size: 0.95rem; min-width: 0; }
+.chat-head { font-weight: 600; font-size: 0.85rem; color: var(--muted); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.msg { max-width: 85%; padding: 8px 12px; border-radius: 14px; line-height: 1.4; }
+.in { background: var(--bubble-in); border: 1px solid var(--line); justify-self: start; border-bottom-left-radius: 4px; }
+.out { background: var(--bubble-out); justify-self: end; border-bottom-right-radius: 4px; }
+.msg b { font-weight: 600; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Pasos */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; counter-reset: paso; }
+.steps li { counter-increment: paso; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.steps li::before { content: counter(paso); font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--sun); color: #1d2a2a; }
+.steps p { color: var(--muted); font-size: 0.95rem; }
+
+/* Beneficios */
+.section { display: grid; gap: 20px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px 32px; }
+.item { display: grid; gap: 6px; align-content: start; padding-top: 14px; border-top: 2px solid var(--line); min-width: 0; }
+.item p { color: var(--muted); }
+
+/* Pago */
+.money { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.money > div { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.money ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; }
+
+/* Requisitos y cierre */
+.needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.needs li { display: flex; gap: 12px; align-items: baseline; }
+.needs li::before { content: "✓"; color: var(--accent); font-weight: 700; flex: none; }
+.close { background: var(--accent); color: var(--bg); border-radius: 18px; padding: 32px; display: grid; gap: 10px; }
+.close h2 { color: inherit; }
+.close p { opacity: 0.92; max-width: 40em; }
+.foot { color: var(--muted); font-size: 0.85rem; }
+.prices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.price { border: 1px solid var(--line); border-radius: 18px; padding: 24px; display: grid; gap: 10px; align-content: start; background: var(--surface); min-width: 0; }
+.price.featured { border: 2px solid var(--sun); }
+.price-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.price-row b { font-family: var(--font-display); font-size: 1.25rem; }
+.price p { color: var(--muted); font-size: 0.95rem; }
+.contact { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin-top: 8px; padding-top: 14px; border-top: 1px solid currentColor; }
+.contact b { font-family: var(--font-display); font-size: 1.6rem; user-select: all; }
+@media (max-width: 620px) { .prices { grid-template-columns: 1fr; } }
+
+/* Acordeón de funciones: cada una se abre para explicarla en una frase */
+.acordeon { display: grid; gap: 10px; }
+.acordeon details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.acordeon details[open] { border-color: var(--accent); }
+.grupo { display: grid; gap: 12px; }
+.grupo + .grupo { margin-top: 18px; }
+.grupo-titulo { font-size: 1.25rem; }
+.nuevo { flex: none; font-family: var(--font-body); font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; background: var(--sun); color: #1d2a2a; padding: 3px 8px; border-radius: 999px; }
+.acordeon summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 16px 18px; font-family: var(--font-display); font-weight: 600; font-size: 1.08rem; }
+.acordeon summary::-webkit-details-marker { display: none; }
+.acordeon summary .ico { font-size: 1.3rem; flex: none; }
+.acordeon summary .tit { flex: 1; min-width: 0; }
+.acordeon summary::after { content: "+"; flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 1.2rem; transition: transform .2s; }
+.acordeon details[open] summary::after { transform: rotate(45deg); }
+.acordeon summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 14px; }
+.acordeon .cuerpo { padding: 0 18px 18px; display: grid; gap: 10px; }
+.acordeon .cuerpo p { color: var(--muted); }
+.decirlo { border-left: 3px solid var(--sun); padding: 6px 12px; background: var(--bg); border-radius: 0 8px 8px 0; color: var(--ink) !important; }
+.decirlo b { color: var(--accent); }
+.mini-chat { display: grid; gap: 6px; font-size: 0.92rem; }
+.mini-chat .msg { max-width: 90%; }
+@media (prefers-reduced-motion: reduce) { .acordeon summary::after { transition: none; } }
+
+@media (max-width: 820px) {
+  .hero, .money { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: 1fr 1fr; }
+  .steps { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 520px) {
+  .grid, .steps { grid-template-columns: 1fr; }
+  .money, .close { padding: 22px; }
+  .wrap { gap: 40px; padding-block: 28px 40px; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <header class="hero">
+    <div class="hero-text">
+      <span class="eyebrow">Para restaurantes con domicilios</span>
+      <h1>Tus clientes piden por WhatsApp y el bot toma el pedido completo.</h1>
+      <p class="lead">Menú, dirección, costo del domicilio y pago, sin que nadie del local tenga que contestar mensaje por mensaje. El pedido te llega listo para preparar.</p>
+      <div class="claims">
+        <span class="claim">Sin comisión por pedido</span>
+        <span class="claim">La plata llega a tu cuenta</span>
+        <span class="claim">Atiende a varios clientes a la vez</span>
+        <span class="claim">Hace que tus clientes vuelvan</span>
+      </div>
+    </div>
+
+    <div class="chat" aria-label="Ejemplo de conversación con un cliente">
+      <div class="chat-head">Así lo ve tu cliente</div>
+      <div class="msg out">hola</div>
+      <div class="msg in">¡Hola! Bienvenido a <b>Asadero Don Mario</b>. Toca <b>Ver menú</b> para elegir.</div>
+      <div class="msg out">2 Bandeja paisa</div>
+      <div class="msg in">¿En qué barrio estás? El domicilio a <b>Centro</b> cuesta <span class="num">$3.000</span>.</div>
+      <div class="msg out">Centro, Calle 10 #5-20</div>
+      <div class="msg in">Total: <b class="num">$67.000</b>. ¿Pagas en efectivo o con link de pago?</div>
+      <div class="msg out">link</div>
+      <div class="msg in">Listo, aquí está tu link. Apenas se confirme el pago, empezamos a preparar.</div>
+    </div>
+  </header>
+
+  <section class="section" aria-labelledby="t-cliente">
+    <h2 id="t-cliente">Qué hace tu cliente</h2>
+    <ol class="steps">
+      <li><h3>Escribe</h3><p>Le escribe al número de WhatsApp de tu restaurante, a cualquier hora en que estés abierto.</p></li>
+      <li><h3>Elige</h3><p>Abre el menú y toca lo que quiere, sin escribir códigos. Puede agregar notas como "sin cebolla".</p></li>
+      <li><h3>Da su dirección</h3><p>Elige su zona y el bot suma el domicilio y revisa el pedido mínimo. También puede mandar su ubicación.</p></li>
+      <li><h3>Paga</h3><p>En efectivo (el bot calcula el cambio) o con un link de pago con tarjeta, PSE o Nequi a través de Wompi.</p></li>
+      <li><h3>Recibe avisos</h3><p>Le llega un mensaje cuando su pedido se confirma y otro cuando sale para su casa. Si escribe <b>estado</b>, ve en qué va.</p></li>
+    </ol>
+  </section>
+
+  <section class="section" aria-labelledby="t-funciona">
+    <span class="eyebrow">Cómo funciona, de principio a fin</span>
+    <h2 id="t-funciona">Todo lo que hace el bot, explicado en una frase</h2>
+    <p class="lead">Toca cada parte para verla. Las marcadas con <span class="nuevo">Exclusivo</span> no las traen los bots comunes.</p>
+
+    <div class="grupo">
+      <h3 class="grupo-titulo">🙋 Lo que vive tu cliente</h3>
+      <div class="acordeon">
+
+        <details name="funciona" open>
+          <summary><span class="ico" aria-hidden="true">💬</span><span class="tit">Escribe y ve el menú</span></summary>
+          <div class="cuerpo">
+            <p>Le escribe "hola" al WhatsApp de tu restaurante y le aparece el menú en una lista para tocar, ordenado por categorías (hamburguesas, bebidas, postres). Si estás cerrado, el bot le dice tu horario.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Tu cliente pide tocando, sin escribir códigos ni esperar a que alguien conteste.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">➕</span><span class="tit">Adiciones y opciones en cada plato</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Al elegir una hamburguesa, el bot pregunta si le agrega tocineta, queso extra o "sin cebolla", y suma el precio solo. Tú defines las adiciones desde el panel.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Cada pedido sale más caro y sin errores: la cocina ve exactamente qué pidió.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">💡</span><span class="tit">Le ofrece justo lo que le falta</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Antes de cerrar, el bot mira lo que ya lleva y ofrece lo que falta. Si pidió hamburguesa, papas y gaseosa, le ofrece un postre. Si solo pidió postre, le ofrece una bebida. Tú eliges qué productos ofrecer y en qué orden, y solo pregunta una vez.</p>
+            <div class="mini-chat">
+              <div class="msg in">Para completar tu pedido, ¿le agregas un <b>Brownie con helado</b> por <span class="num">$12.000</span>?</div>
+              <div class="msg out">1</div>
+            </div>
+            <p class="decirlo"><b>En pocas palabras:</b> Es como el mesero que sabe qué ofrecer según lo que pediste, pero en todos los pedidos.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">📍</span><span class="tit">Da su dirección y el bot cobra el domicilio</span></summary>
+          <div class="cuerpo">
+            <p>Elige su barrio o zona, y el bot suma el costo del domicilio y revisa el pedido mínimo de esa zona. También puede mandar su ubicación de WhatsApp y te llega como link de Google Maps.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Nunca más un domicilio cobrado mal o una dirección incompleta.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">💳</span><span class="tit">Paga como quiera</span></summary>
+          <div class="cuerpo">
+            <p>En efectivo (el bot pregunta con cuánto paga y calcula el cambio), con un link de pago de Wompi (tarjeta, PSE o Nequi) o por transferencia, si la activas.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> El domiciliario sale con el cambio listo, y los pagos por link se confirman solos.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">🎟️</span><span class="tit">Usa tus cupones de descuento</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Creas un cupón en el panel (por ejemplo <b>AMIGO10</b>: 10 % para 50 personas) y lo compartes en tus redes. El cliente escribe <b>cupon AMIGO10</b> antes de confirmar y el bot hace el descuento.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Tus promociones de Instagram se cobran solas en el WhatsApp.</p>
+            <p>Seguro: cada persona lo usa una sola vez, no pasa del límite que pusiste y nadie puede adivinar códigos probando.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">⏰</span><span class="tit">Programa su pedido para más tarde</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Escribe <b>programar 7:30 pm</b> y su pedido queda para esa hora. Sirve incluso con el local cerrado: deja listo el almuerzo de mañana. Te llega un recordatorio antes de la hora.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Recibes pedidos aunque estés cerrado, y no se te olvida ninguno.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">📦</span><span class="tit">Sabe en qué va su pedido</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Le llega un aviso cuando se confirma y otro cuando sale. Si escribe <b>estado</b>, ve: Recibido → En preparación → En camino → Entregado. Solo ve su propio pedido.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Menos llamadas preguntando "¿ya viene mi pedido?".</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">🔁</span><span class="tit">Repite "lo de siempre" en un toque</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Si ya te pidió antes, el bot le ofrece repetir. Escribe <b>repetir</b> y se arma el mismo pedido, con los precios de hoy, a la misma dirección.</p>
+            <div class="mini-chat">
+              <div class="msg out">repetir</div>
+              <div class="msg in">¡Listo! Tu pedido de siempre: 2 Hamburguesas con tocineta. ¿Lo enviamos a la misma dirección?</div>
+            </div>
+            <p class="decirlo"><b>En pocas palabras:</b> Tu cliente fiel vuelve a pedir en 3 mensajes.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">👤</span><span class="tit">Habla con una persona si lo necesita</span></summary>
+          <div class="cuerpo">
+            <p>Si escribe "asesor", "ayuda" o "reclamo", el bot le da un botón para escribirle al celular del local y a ti te avisa. Su pedido no se pierde.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> El bot atiende lo normal y te pasa solo lo que necesita a una persona.</p>
+          </div>
+        </details>
+
+      </div>
+    </div>
+
+    <div class="grupo">
+      <h3 class="grupo-titulo">🏪 Lo que pasa en tu local</h3>
+      <div class="acordeon">
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">🔔</span><span class="tit">El pedido te llega solo y listo</span></summary>
+          <div class="cuerpo">
+            <p>Aparece en la pantalla del computador del local, suena hasta que alguien toca "Entendido" y se puede imprimir para la cocina. Al celular del dueño le llega una copia por WhatsApp, por si el computador está apagado.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Nadie tiene que estar pegado al celular contestando mensajes.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">📱</span><span class="tit">Lo manejas con botones o escribiendo</span></summary>
+          <div class="cuerpo">
+            <p>En el panel tocas <b>Salió</b>, <b>Entregado</b> o <b>Cancelar</b>, o lo escribes desde tu WhatsApp (<b>salio 12</b>, <b>entregado 12</b>). En cada caso el bot le avisa al cliente.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Un toque tuyo y el cliente ya sabe qué pasa con su pedido.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">🍔</span><span class="tit">Cambias el menú tú mismo</span></summary>
+          <div class="cuerpo">
+            <p>Precios, productos, adiciones, agotados, horario, zonas y costo del domicilio se cambian desde el panel, sin llamar a nadie. Si algo se acaba, lo marcas como agotado y el bot deja de ofrecerlo.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Si cambias un precio a las 7, a las 7 y un minuto ya está cambiado.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">⏸️</span><span class="tit">Pausa en hora pico</span></summary>
+          <div class="cuerpo">
+            <p>Si la cocina se llena, pausas el bot con un botón: deja de recibir pedidos nuevos y los que ya están en curso siguen. Lo reanudas cuando quieras.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Tú decides cuántos pedidos aguanta tu cocina.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">⭐</span><span class="tit">Calificaciones y reseñas en Google</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Cuando marcas un pedido como entregado, el bot le pide al cliente una nota del 1 al 5. Si pone 4 o 5, le pasa tu link de reseñas de Google. Si pone menos, le pregunta qué mejorar y te lo cuenta solo a ti, en privado.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Los clientes felices te dejan reseñas en Google; las quejas te llegan a ti antes de volverse públicas.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">🎁</span><span class="tit">Tarjeta de sellos: domicilio gratis</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Cada pedido entregado le suma un sello al cliente. Al completar los que tú digas (por ejemplo, 8), su siguiente domicilio sale gratis, sin que nadie tenga que acordarse.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Como la tarjeta de sellos de la heladería, pero en el WhatsApp y sin papel.</p>
+            <p>Seguro: solo cuentan pedidos entregados, y un pedido cancelado no deja sellos.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">📈</span><span class="tit">Sabes cuánto vendiste y cuánto te dio el bot</span><span class="nuevo">Exclusivo</span></summary>
+          <div class="cuerpo">
+            <p>Escribes <b>resumen</b> y ves las ventas del día, la semana o el mes. Además, cada lunes te llega un reporte: plato estrella, hora con más pedidos, clientes que volvieron, tu calificación y <b>cuánto vendiste de más</b> gracias a las adiciones y sugerencias.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Cada semana ves en números lo que el bot te hizo ganar.</p>
+          </div>
+        </details>
+
+      </div>
+    </div>
+
+    <div class="grupo">
+      <h3 class="grupo-titulo">🔐 Tu plata y tus datos, seguros</h3>
+      <div class="acordeon">
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">💰</span><span class="tit">El dinero va directo a tu cuenta</span></summary>
+          <div class="cuerpo">
+            <p>Usas tu propia cuenta de Wompi: nosotros nunca tocamos tu plata. El pedido solo se marca como pagado cuando Wompi lo confirma, y el valor del link no se puede cambiar.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Una captura de pantalla falsa no sirve para que te despachen un pedido.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">💸</span><span class="tit">Te recuerda la plata por devolver</span></summary>
+          <div class="cuerpo">
+            <p>Si te llega un pago de un pedido cancelado, o por un valor distinto, el panel te lo recuerda hasta que marques que lo devolviste.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Ningún cliente se queda esperando una devolución olvidada.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">🔒</span><span class="tit">Solo tú manejas tu restaurante</span></summary>
+          <div class="cuerpo">
+            <p>El panel tiene clave y se bloquea si alguien intenta adivinarla. Los comandos por WhatsApp piden además un PIN. Cada restaurante ve únicamente lo suyo.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Aunque se te pierda el celular, nadie puede manejar tus pedidos.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">🛡️</span><span class="tit">Protegido contra spam y estafas</span></summary>
+          <div class="cuerpo">
+            <p>Si alguien manda mensajes sin parar, el bot lo ignora un rato. Nadie puede meter enlaces en su nombre, su dirección o sus notas, así tu número nunca reparte links de estafa.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Tu WhatsApp no se puede usar para molestar ni para estafar.</p>
+          </div>
+        </details>
+
+        <details name="funciona">
+          <summary><span class="ico" aria-hidden="true">📜</span><span class="tit">Cumple la Ley 1581 de datos personales</span></summary>
+          <div class="cuerpo">
+            <p>Cada conversación empieza con el aviso de tratamiento de datos, y el cliente puede escribir <b>borrar mis datos</b> cuando quiera. Tus ventas no cambian por eso. El bot funciona con un número a nombre de tu restaurante, no con uno nuestro.</p>
+            <p class="decirlo"><b>En pocas palabras:</b> Tus clientes y tu número siguen siendo tuyos, y estás dentro de la ley.</p>
+          </div>
+        </details>
+
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="t-necesitas">
+    <h2 id="t-necesitas">Qué necesitas para empezar</h2>
+    <ul class="needs">
+      <li>Un número de celular para el bot que no esté usando la aplicación de WhatsApp.</li>
+      <li>Una cuenta de Wompi si quieres cobrar con link de pago. Si no, funciona con efectivo.</li>
+      <li>Tu menú con precios, tus zonas de domicilio y tu horario. Nosotros lo dejamos cargado.</li>
+      <li>Un computador o celular con internet en el local para ver los pedidos.</li>
+    </ul>
+  </section>
+
+  <section class="section" aria-labelledby="t-precios">
+    <h2 id="t-precios">Precios</h2>
+    <div class="prices">
+      <div class="price featured">
+        <span class="eyebrow">Precio de lanzamiento</span>
+        <div class="price-row"><span>Instalación</span><b class="num">$250.000</b></div>
+        <div class="price-row"><span>Mensualidad</span><b class="num">$110.000</b></div>
+        <p>Precio fijo para los primeros restaurantes. El primer mes es gratis.</p>
+      </div>
+      <div class="price">
+        <span class="eyebrow">Precio normal</span>
+        <div class="price-row"><span>Instalación</span><b class="num">$250.000 a $600.000</b></div>
+        <div class="price-row"><span>Mensualidad</span><b class="num">$120.000 a $250.000</b></div>
+        <p>Depende del tamaño del menú y de cuántas zonas y formas de pago manejes.</p>
+      </div>
+    </div>
+    <p class="foot">Precios en pesos colombianos. Sin comisión por cada pedido.</p>
+  </section>
+
+  <section class="close" aria-labelledby="t-prueba">
+    <h2 id="t-prueba">Pruébalo antes de pagar</h2>
+    <p>La instalación se paga solo cuando el bot ya funciona con tu número, y el primer mes es gratis para que lo pruebes. Desde el segundo mes pagas la mensualidad, sin cobro por cada pedido. También te podemos mostrar una demostración en vivo de cómo lo ven tus clientes.</p>
+    <div class="contact">
+      <span>Escríbele a Geronimo</span>
+      <b class="num">316 638 6766</b>
+    </div>
+  </section>
+
+  <p class="foot">La conversación de arriba es un ejemplo. Los nombres, precios y zonas cambian según cada restaurante.</p>
+</div>
+</body>
+</html>

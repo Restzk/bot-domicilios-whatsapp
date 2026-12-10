@@ -1,0 +1,64 @@
+# Configuración del kit con valores SEGUROS por defecto.
+# Copia este archivo a la raíz de tu proyecto (`kit init` lo hace) y ajusta lo necesario.
+# Lo que no pongas en tu kit.toml toma el valor de aquí.
+
+[claude]
+# Comando que lanza Claude Code (lista de argumentos). Las pruebas lo cambian por un simulador.
+comando = ["claude"]
+# Modelo para escribir código y planificar.
+modelo = "sonnet"
+# Modelo barato para investigación, análisis de errores y juez: ahorra tokens.
+modelo_barato = "haiku"
+# true = no cargar servidores MCP ni ajustes del usuario: menos definiciones de herramientas en
+# cada sesión, es decir, menos tokens y menos superficie de ataque.
+aislar = true
+
+[limites]
+# Topes por tarea (Sistema 1). Si se superan, el kit se detiene y avisa.
+costo_tarea_usd = 2.0
+tiempo_tarea_seg = 1200
+# Tope para toda una corrida de `kit ejecutar`.
+costo_ejecucion_usd = 20.0
+# Topes para una ejecución en paralelo completa (Sistema 4), sumando todas las instancias.
+costo_paralelo_usd = 6.0
+tiempo_paralelo_seg = 2400
+
+[andamiaje]
+# Comando de verificación por defecto (tests, linter o build). Cada tarea puede tener el suyo.
+verificacion = ".venv/Scripts/python.exe -m unittest discover -s tests -t ."
+tiempo_verificacion_seg = 600
+reintentos = 3
+max_tareas = 15
+# Sólo se reenvía a Claude la cola de la salida de error (ahorra tokens).
+max_caracteres_error = 2000
+# Investigación previa antes de cada tarea (Sistema 3).
+usar_investigacion = true
+# Si una tarea queda bloqueada, detener la corrida (las siguientes suelen depender de ella).
+detener_si_bloqueada = true
+
+[investigacion]
+# false = sólo recolección local con git y lectura de archivos: 0 tokens.
+usar_claude = true
+permitir_web = true
+max_archivos = 8
+max_palabras_resumen = 250
+
+[errores]
+# Un patrón necesita al menos esta cantidad de fallos con la misma firma para proponer una regla.
+min_repeticiones = 3
+# Ejemplos por patrón que se envían a Claude (recortados).
+max_ejemplos = 3
+
+[paralelo]
+enfoques = ["simple", "robusto", "diseno"]
+# Dos candidatos empatan si su tamaño de cambio difiere menos de este margen (10 %).
+margen_empate = 0.10
+
+[seguridad]
+# Si no hay Semgrep ni Bandit (o pip-audit para dependencias nuevas), se BLOQUEA el commit.
+escaner_obligatorio = true
+auditar_dependencias = true
+# Reglas de Semgrep (si está instalado).
+semgrep_config = "p/default"
+# Expresiones regulares adicionales de comandos prohibidos.
+comandos_prohibidos_extra = []
