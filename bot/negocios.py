@@ -39,6 +39,7 @@ def desde_json(texto):
     devuelven a su forma original. Las llaves de Wompi se agregan desde las variables de entorno."""
     n = json.loads(texto)
     n["menu"] = {int(k): v for k, v in n.get("menu", {}).items()}
+    validar_menu(n["menu"])
     n["zonas"] = {int(k): v for k, v in n.get("zonas", {}).items()}
     n["horario"] = {int(k): tuple(v) for k, v in n.get("horario", {}).items()}
     link = n.setdefault("pagos", {}).get("link")
