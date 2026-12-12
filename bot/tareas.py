@@ -118,4 +118,5 @@ def _olvidar_hilo_del_padre():
     _hilo = None  # el hilo no se copia al hijo en un fork: este proceso debe arrancar el suyo
 
 
-os.register_at_fork(after_in_child=_olvidar_hilo_del_padre)
+if hasattr(os, "register_at_fork"):  # solo existe en Linux/Mac; Windows no hace fork
+    os.register_at_fork(after_in_child=_olvidar_hilo_del_padre)

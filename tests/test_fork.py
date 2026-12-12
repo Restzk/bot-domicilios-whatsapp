@@ -24,6 +24,7 @@ def en_hijo(funcion):
     return resultado == b"1"
 
 
+@unittest.skipUnless(hasattr(os, "fork"), "os.fork solo existe en Linux/Mac (el servidor)")
 class TestForkSeguro(unittest.TestCase):
     def test_el_hijo_no_hereda_las_filas_de_la_cola(self):
         cola._filas.extend(ThreadPoolExecutor(max_workers=1) for _ in range(cola.FILAS))

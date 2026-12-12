@@ -58,7 +58,8 @@ def _candado_nuevo_tras_fork():
     _candado = threading.Lock()
 
 
-os.register_at_fork(after_in_child=_candado_nuevo_tras_fork)
+if hasattr(os, "register_at_fork"):  # solo existe en Linux/Mac; Windows no hace fork
+    os.register_at_fork(after_in_child=_candado_nuevo_tras_fork)
 
 
 class ErrorFudo(Exception):
