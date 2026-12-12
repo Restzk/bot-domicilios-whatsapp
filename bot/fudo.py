@@ -52,6 +52,15 @@ _tokens = {}                   # negocio_id -> (token, vence_en_segundos_epoch)
 _candado = threading.Lock()
 
 
+def _candado_nuevo_tras_fork():
+    """Si otro hilo tenía el candado en el instante del fork, el hijo lo heredaría cerrado para siempre."""
+    global _candado
+    _candado = threading.Lock()
+
+
+os.register_at_fork(after_in_child=_candado_nuevo_tras_fork)
+
+
 class ErrorFudo(Exception):
     """reintentar: vale la pena volver a intentar (Fudo saturado o caído).
     dudoso: se cortó DESPUÉS de mandar; pudo quedar creado en Fudo (no se reintenta solo)."""
@@ -181,8 +190,11 @@ def armar_venta(negocio, pedido):
         atributos = {"quantity": it["cantidad"], "price": it.get("precio", producto.get("precio", 0)),
                      # uuid fijo por pedido y renglón: si Fudo lo usa para no duplicar, un reenvío no duplica
                      "uuid": uuid_fijo(pedido["negocio_id"], pedido["id"], i)}
-        if extras:
-            atributos["comment"] = _texto_seguro(f"+ {extras}", MAX_COMENTARIO)
+        sabores = ", ".join(it.get("sabores") or [])
+        mitad = f"MITAD Y MITAD con {it['mitad']}" if it.get("mitad") else ""
+        nota = " | ".join(x for x in (mitad, f"Sabores: {sabores}" if sabores else "", f"+ {extras}" if extras else "") if x)
+        if nota:
+            atributos["comment"] = _texto_seguro(nota, MAX_COMENTARIO)
         operaciones.append({"op": "add", "data": {
             "type": "Item", "attributes": atributos,
             "relationships": {"product": {"data": {"type": "Product", "id": codigo}},

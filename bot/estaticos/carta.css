@@ -1,0 +1,42 @@
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#faf7f2;color:#222;padding-bottom:96px}
+header{padding:16px 16px 8px}
+header h1{margin:0;font-size:1.35rem}
+header p{margin:4px 0 0;color:#666;font-size:.9rem}
+.aviso{margin:8px 16px;padding:10px 12px;border-radius:10px;background:#fff3cd;color:#664d03;font-size:.9rem}
+.error{background:#fde2e1;color:#842029}
+nav{position:sticky;top:0;z-index:5;background:#faf7f2;display:flex;gap:8px;overflow-x:auto;padding:8px 16px;border-bottom:1px solid #eadfce}
+nav button{flex:none;border:1px solid #d9c9ad;background:#fff;border-radius:999px;padding:8px 14px;font-size:.9rem;cursor:pointer}
+nav button.activa{background:#c0392b;border-color:#c0392b;color:#fff}
+.tipo{margin:8px 16px;display:flex;gap:8px}
+.tipo label{flex:1;border:1px solid #d9c9ad;background:#fff;border-radius:10px;padding:10px;text-align:center;cursor:pointer}
+.tipo input{margin-right:6px}
+section h2{margin:18px 16px 8px;font-size:1.05rem}
+.producto{background:#fff;margin:8px 16px;border-radius:12px;padding:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.producto.agotado{opacity:.5}
+.fila{display:flex;align-items:center;gap:12px}
+.fila img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.info{flex:1;min-width:0}
+.nombre{font-weight:600}
+.desc{color:#666;font-size:.85rem;margin-top:2px}
+.precio{color:#c0392b;font-weight:600;margin-top:2px}
+.nota{font-size:.8rem;color:#8a5a00;margin-top:4px}
+.cantidad{display:flex;align-items:center;gap:10px}
+.cantidad button{width:36px;height:36px;border-radius:50%;border:1px solid #c0392b;background:#fff;color:#c0392b;font-size:1.3rem;line-height:1;cursor:pointer}
+.cantidad button.mas{background:#c0392b;color:#fff}
+.cantidad button:disabled{opacity:.35;cursor:default}
+.cantidad span{min-width:18px;text-align:center;font-weight:600}
+.opciones{margin-top:10px;padding-top:10px;border-top:1px dashed #e3d6bf;font-size:.9rem}
+.opciones h3{margin:8px 0 4px;font-size:.85rem;color:#555}
+.opciones label{display:flex;justify-content:space-between;gap:8px;padding:5px 0}
+.opciones select{width:100%;padding:8px;margin:3px 0;border:1px solid #d9c9ad;border-radius:8px;background:#fff;font-size:.9rem}
+.falta{color:#b02a37;font-size:.8rem}
+.barra{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #eadfce;padding:10px 16px;display:flex;align-items:center;gap:12px}
+.barra .total{flex:1}
+.barra .total small{display:block;color:#777;font-size:.75rem}
+.barra .total strong{font-size:1.1rem}
+.barra button{background:#c0392b;color:#fff;border:0;border-radius:10px;padding:13px 20px;font-size:1rem;font-weight:600;cursor:pointer}
+.barra button:disabled{background:#c9b8b5;cursor:default}
+.final{text-align:center;padding:48px 24px}
+.final h1{font-size:1.5rem}
+.cargando{padding:32px;text-align:center;color:#777}

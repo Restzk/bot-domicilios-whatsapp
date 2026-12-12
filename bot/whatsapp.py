@@ -50,6 +50,19 @@ class ConLista(str):
         return ConLista(texto, cuerpo, self.filas, self.boton)
 
 
+class ConEnlace(str):
+    """Un mensaje con un botón que abre una página (la carta web). Sigue siendo texto normal con el link escrito:
+    es lo que se manda si Meta no acepta el botón (p. ej. el link no es https) y lo que usa el simulador.
+    "cuerpo" es lo que se ve encima del botón; "boton" (máximo 20 letras) y "url" son el botón."""
+
+    def __new__(cls, texto, cuerpo, boton, url):
+        mensaje = super().__new__(cls, texto)
+        mensaje.cuerpo = cuerpo
+        mensaje.boton = _recortar(boton, MAX_BOTON)
+        mensaje.url = url
+        return mensaje
+
+
 # Un sticker es el id de un archivo ya subido a Meta (solo números) o un link https a una imagen .webp
 # (WhatsApp exige .webp de 512×512 px: hasta 100 KB si es quieto, 500 KB si es animado)
 STICKER = re.compile(r"[0-9]{5,25}|https://[^\s<>\"']{4,300}\.webp")
@@ -139,6 +152,8 @@ def enviar(phone_id, to, texto):
         texto = texto.base
     if isinstance(texto, ConLista) and _enviar_lista(phone_id, to, texto):
         return True
+    if isinstance(texto, ConEnlace) and _enviar_enlace(phone_id, to, texto):
+        return True
     return _mandar(phone_id, to, {"type": "text", "text": {"body": str(texto)}})
 
 
@@ -150,6 +165,16 @@ def _enviar_lista(phone_id, to, mensaje):
         "body": {"text": mensaje.cuerpo},
         "action": {"button": mensaje.boton, "sections": [{"title": _recortar(mensaje.boton, MAX_TITULO),
                                                           "rows": mensaje.filas}]},
+    }})
+
+
+def _enviar_enlace(phone_id, to, mensaje):
+    if not mensaje.url.startswith("https://") or len(mensaje.cuerpo) > MAX_CUERPO:
+        return False  # Meta solo acepta botones con https: se manda el texto con el link
+    return _mandar(phone_id, to, {"type": "interactive", "interactive": {
+        "type": "cta_url",
+        "body": {"text": mensaje.cuerpo},
+        "action": {"name": "cta_url", "parameters": {"display_text": mensaje.boton, "url": mensaje.url}},
     }})
 
 

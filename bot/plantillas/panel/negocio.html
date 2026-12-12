@@ -16,6 +16,12 @@
     <p><label>Sticker de bienvenida (opcional): link https a una imagen .webp de 512×512 (máximo 100 KB), o el id que da Meta<br><input type="text" name="sticker" value="{{ negocio.sticker or '' }}" maxlength="320" placeholder="https://.../sticker.webp"></label></p>
   </div>
 
+  <div class="tarjeta">
+    <h2>🛒 Carta web</h2>
+    <p><label><input type="checkbox" name="carta_web" {{ "checked" if negocio.carta_web }}> Al saludar, mandar el botón <em>Ver la carta y pedir</em> (el cliente arma todo su pedido en una página y vuelve a WhatsApp solo por la dirección y el pago)</label></p>
+    <p class="suave">Si el cliente prefiere el chat, escribe <em>chat</em> y sigue como siempre. Necesita la variable <code>URL_PUBLICA</code> en el servidor; sin ella se sigue pidiendo por el chat.</p>
+  </div>
+
   {% set recoger = negocio.recoger or {} %}
   <div class="tarjeta">
     <h2>🏃 Recoger en el local</h2>

@@ -12,7 +12,7 @@ import time
 from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from bot import antispam, cola, config, db, dueno, flujo, negocios, pagos, panel, tareas, textos, whatsapp
+from bot import antispam, carta, cola, config, db, dueno, flujo, negocios, pagos, panel, sitio, tareas, textos, whatsapp
 
 log = logging.getLogger("domicilios")
 MAX_ANTIGUEDAD = 2 * 24 * 3600  # segundos: lo mismo que se recuerdan los ids de mensaje
@@ -156,10 +156,17 @@ def crear_app():
         return "", codigo  # Wompi reintenta si no recibe 200
 
     panel.registrar(app)
+    carta.registrar(app)  # la carta web (/carta/<link>): el cliente arma su pedido en una página
+    sitio.registrar(app)  # página del restaurante (/) y política de privacidad (/privacidad), si hay sitio.json
     if os.environ.get("DEMO") == "1":  # solo con: python demo.py (nunca en el servidor real)
         from bot import demo
         demo.registrar(app)
-    tareas.iniciar()  # respaldo diario y vencimiento de links, en segundo plano
+    if tareas.bajo_gunicorn():
+        # gunicorn puede importar la app en el maestro antes del fork: el worker arranca las tareas
+        # (gunicorn.conf.py). Esta visita es solo el respaldo por si ese archivo no se cargara.
+        app.before_request(tareas.iniciar)
+    else:
+        tareas.iniciar()  # respaldo diario y vencimiento de links, en segundo plano
     return app
 
 

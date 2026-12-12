@@ -13,6 +13,7 @@ y /salud avisa si lleva más de DIAS_SIN_RESPALDO sin hacerse (para que el monit
 """
 import logging
 import os
+import sys
 import threading
 import time
 from datetime import datetime, timedelta
@@ -94,6 +95,15 @@ def _ciclo():
         time.sleep(CADA_CUANTO)
 
 
+def bajo_gunicorn():
+    """True si este proceso lo lanzó gunicorn. Ahí el hilo NO se arranca al importar app.py: con --preload (o la
+    variable GUNICORN_CMD_ARGS) gunicorn importa la app en el proceso maestro y luego hace fork del worker. Un hilo
+    vivo en ese momento puede dejar un candado cerrado que el worker hereda y nadie abre jamás: el servidor
+    acepta conexiones y no responde. Por eso en gunicorn lo arranca el worker (gunicorn.conf.py y, de respaldo,
+    la primera visita)."""
+    return "gunicorn" in os.path.basename(sys.argv[0])
+
+
 def iniciar():
     """Arranca las tareas en segundo plano (una sola vez por proceso). Se apagan con TAREAS_AUTOMATICAS=0."""
     global _hilo
@@ -101,3 +111,11 @@ def iniciar():
         return
     _hilo = threading.Thread(target=_ciclo, name="tareas", daemon=True)
     _hilo.start()
+
+
+def _olvidar_hilo_del_padre():
+    global _hilo
+    _hilo = None  # el hilo no se copia al hijo en un fork: este proceso debe arrancar el suyo
+
+
+os.register_at_fork(after_in_child=_olvidar_hilo_del_padre)

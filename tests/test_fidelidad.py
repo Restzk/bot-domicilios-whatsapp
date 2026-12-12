@@ -270,7 +270,7 @@ class TestCalificacionYSellos(unittest.TestCase):
     def test_al_completar_los_sellos_el_domicilio_es_gratis_una_vez(self):
         self.entregar("ca-6")
         self.entregar("ca-6")
-        r = hablar("fx-cal", "ca-6", ["hola", "1", "1", "0", "0", "Ana", "1", "Calle 10 #5-20"])
+        r = hablar("fx-cal", "ca-6", ["hola", "1", "1", "0", "0", "1"])  # ya compró: no repite nombre ni dirección
         self.assertIn("Este domicilio te sale *GRATIS*", r)
         self.assertIn("El total es $20.000", hablar("fx-cal", "ca-6", ["1"]))
         hablar("fx-cal", "ca-6", ["exacto", "si"])

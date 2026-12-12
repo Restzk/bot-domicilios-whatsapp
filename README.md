@@ -329,6 +329,7 @@ Copia `.env.example` como `.env` y llénalo (en el hosting se ponen como variabl
 | `PROXIES_CONFIABLES` | cuántos proxies hay delante del bot: `1` en Render/Railway, `0` (por defecto) en tu PC |
 | `RESPALDOS_DIR` / `RESPALDOS_A_GUARDAR` | carpeta de las copias de seguridad (por defecto `respaldos/`) y cuántas guardar (14) |
 | `RESPALDO_HORA` / `ZONA_HORARIA` | desde qué hora se hace la copia diaria (por defecto `4`) y en qué zona horaria (`America/Bogota`) |
+| `SITIO_ARCHIVO` | datos de la página pública del restaurante (`/`) y su política de privacidad (`/privacidad`), que Meta pide como sitio web y para poner la App en modo Activo. Por defecto `sitio.json`; sin el archivo, las dos páginas no existen |
 | `TAREAS_AUTOMATICAS` | `1` (por defecto): copia diaria y vencimiento de links en segundo plano. `0` las apaga |
 | `<PREFIJO>_WOMPI_PUBLIC` / `_INTEGRITY` / `_EVENTS` | llaves de Wompi de cada negocio (ej: `DONMARIO_WOMPI_PUBLIC`) |
 | `<PREFIJO>_FUDO_KEY` / `_FUDO_SECRET` | llaves de la API de Fudo de cada negocio (Plan Pro). Sin ellas, Fudo queda apagado |

@@ -1,0 +1,30 @@
+{% extends "sitio/base.html" %}
+{% block contenido %}
+<section class="tarjeta">
+  <h1>{{ s.nombre }}</h1>
+  {% if s.frase %}<p class="suave">{{ s.frase }}</p>{% endif %}
+  <p>Haz tu pedido por WhatsApp: te mostramos el menú, eliges y te lo llevamos.</p>
+  <a class="boton" href="https://wa.me/{{ s.whatsapp }}?text={{ 'Hola' | urlencode }}">Pedir por WhatsApp</a>
+</section>
+
+<section class="tarjeta">
+  <h2>🕒 Horario</h2>
+  <table>
+    {% for dia, horas in s.horario %}
+    <tr><td>{{ dia }}</td><td>{{ horas }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="tarjeta">
+  <h2>📍 Dónde estamos</h2>
+  <p>{{ s.direccion }}<br>{{ s.ciudad }}</p>
+  <p><a href="https://www.google.com/maps/search/?api=1&amp;query={{ (s.direccion ~ ', ' ~ s.ciudad) | urlencode }}">Ver en Google Maps</a></p>
+</section>
+
+<section class="tarjeta">
+  <h2>📞 Contacto</h2>
+  <p>WhatsApp y teléfono: <a href="https://wa.me/{{ s.whatsapp }}">{{ s.telefono_visible or s.whatsapp }}</a><br>
+     Correo: <a href="mailto:{{ s.correo }}">{{ s.correo }}</a></p>
+</section>
+{% endblock %}

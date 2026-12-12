@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}{{ s.nombre }}{% endblock %}</title>
+<meta name="description" content="{{ s.frase or s.nombre }}">
+<style>
+  :root {
+    --fondo: #fbf6ef; --tarjeta: #ffffff; --texto: #2b1d14; --suave: #6f5d50;
+    --marca: #c0392b; --marca-texto: #ffffff; --borde: #eadfd2; --verde: #1f7a4d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #1a1411; --tarjeta: #251c17; --texto: #f4ebe2; --suave: #bba999;
+      --marca: #e0584a; --marca-texto: #1a1411; --borde: #3a2d25; --verde: #3fbf7f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fondo); color: var(--texto);
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .contenedor { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+  header { background: var(--marca); color: var(--marca-texto); }
+  header .contenedor { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                       padding-top: 14px; padding-bottom: 14px; }
+  header a { color: inherit; text-decoration: none; font-weight: 700; font-size: 1.15rem; }
+  header nav a { font-weight: 500; font-size: .95rem; opacity: .9; }
+  main.contenedor { padding-top: 24px; padding-bottom: 40px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.2rem; margin: 0 0 12px; }
+  p { margin: 0 0 12px; }
+  .suave { color: var(--suave); }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px;
+             padding: 20px; margin-bottom: 16px; }
+  .boton { display: inline-block; background: var(--verde); color: #fff; text-decoration: none;
+           font-weight: 700; padding: 12px 20px; border-radius: 999px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 7px 0; border-bottom: 1px solid var(--borde); }
+  tr:last-child td { border-bottom: 0; }
+  td:last-child { text-align: right; }
+  a { color: var(--marca); }
+  footer { border-top: 1px solid var(--borde); padding: 20px 0 32px; font-size: .9rem; }
+  .legal h2 { margin-top: 24px; }
+  .legal ul { padding-left: 20px; margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="contenedor">
+    <a href="{{ url_for('sitio.inicio') }}">🍕 {{ s.nombre }}</a>
+    <nav><a href="{{ url_for('sitio.privacidad') }}">Privacidad</a></nav>
+  </div>
+</header>
+<main class="contenedor">
+{% block contenido %}{% endblock %}
+</main>
+<footer class="contenedor suave">
+  {{ s.nombre }} · {{ s.direccion }}, {{ s.ciudad }} ·
+  <a href="mailto:{{ s.correo }}">{{ s.correo }}</a> ·
+  <a href="{{ url_for('sitio.privacidad') }}">Política de privacidad</a>
+</footer>
+</body>
+</html>
