@@ -18,5 +18,5 @@ click==8.5.0
 blinker==1.9.0
 certifi==2026.10.23
 charset-normalizer==3.5.2
-idna==3.20
+idna==3.21
 urllib3==2.8.0
