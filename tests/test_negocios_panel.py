@@ -369,6 +369,16 @@ class TestHablarConPersona(unittest.TestCase):
         self.assertEqual(db.cargar_sesion("don-mario", "hp-libre")["estado"], "NOMBRE")
         self.assertNotIn("nombre", db.cargar_sesion("don-mario", "hp-libre"))
 
+    def test_frases_con_palabras_debiles_no_avisan(self):
+        """Reto 14, parte E: "hablar con" o "agente" dentro de una frase no son pedir un asesor."""
+        en_el_menu = {"estado": "CANTIDAD"}
+        for frase in ("espera, voy a hablar con mi agente", "voy a hablar con mi esposa",
+                      "mi agente de seguros me dijo que pidiera"):
+            self.assertFalse(flujo._pide_persona(frase, en_el_menu), frase)
+        for frase in ("necesito ayuda con mi pedido", "quiero hablar con una persona",
+                      "puedo hablar con alguien?", "agente", "hablar con un asesor", "tengo una queja"):
+            self.assertTrue(flujo._pide_persona(frase, en_el_menu), frase)
+
     def test_da_el_telefono_del_local_solo_si_lo_tiene(self):
         n = negocio_de_prueba("hp-local", con_clave=False)
         self.assertNotIn("llama o escribe", hablar("hp-local", "c-1", ["asesor"]))

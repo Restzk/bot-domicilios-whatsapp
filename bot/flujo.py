@@ -62,7 +62,10 @@ MAX_PALABRAS_SALUDO = 8
 VOLVER = ("volver", "atras", "atrás", "categorias", "categorías")
 # Pedir una persona. Donde el cliente escribe texto libre, solo cuenta el mensaje exacto: "hablar con el portero"
 # es una nota para el domiciliario y "Queja" podría ser parte de una dirección
-PERSONA_EN_FRASE = re.compile(r"\b(asesora?|ayuda|reclamo|queja|humano|agente|hablar con)\b")
+# Dentro de una frase solo cuentan las palabras fuertes: "agente" o "hablar con" sueltos pueden ser otra cosa
+# ("voy a hablar con mi esposa", "mi agente de seguros"). Como mensaje exacto siguen sirviendo (PERSONA_EXACTA).
+PERSONA_EN_FRASE = re.compile(r"\b(asesora?|ayuda|reclamo|queja|humano)\b"
+                              r"|\bhablar con (alguien|una persona|un asesor|una asesora)\b")
 PERSONA_EXACTA = re.compile(r"(un |una )?(asesora?|ayuda|reclamo|queja|humano|agente|persona)"
                             r"|hablar con (alguien|una persona|un asesor|una asesora)")
 TEXTO_LIBRE = ("NOMBRE", "DIRECCION", "CONFIRMAR", "COMENTARIO")
