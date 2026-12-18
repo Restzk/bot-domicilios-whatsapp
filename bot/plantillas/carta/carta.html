@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Carta · {{ negocio.nombre }}</title>
+<meta property="og:title" content="Carta de {{ negocio.nombre }}">
+<meta property="og:description" content="Elige tu pedido y envíalo por WhatsApp.">
+<meta name="theme-color" content="#c8371d">
 <style>
   :root {
     --fondo: #f6f3ee; --tarjeta: #ffffff; --texto: #1f1b16; --suave: #6b635a; --borde: #e7e0d6;
@@ -27,6 +30,10 @@
   header { padding: 22px 16px 10px; }
   header h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
   header p { margin: 6px 0 0; color: var(--suave); font-size: .95rem; }
+  .info-entrega { font-size: .88rem !important; }
+  .info-entrega:empty { display: none; }
+  .fila-total { display: flex; justify-content: space-between; color: var(--suave); padding: 4px 0; }
+  .aviso-minimo { background: var(--acento-suave); color: var(--acento); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: .9rem; }
 
   nav { position: sticky; top: 0; z-index: 5; background: var(--fondo); border-bottom: 1px solid var(--borde); }
   .chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 16px; scrollbar-width: none; }
@@ -103,6 +110,7 @@
   <header>
     <h1>{{ negocio.emoji or "🍽️" }} {{ negocio.nombre }}</h1>
     <p>Elige lo que quieras y toca <strong>Revisar pedido</strong>. El resto te lo pregunto por WhatsApp.</p>
+    <p class="info-entrega" id="info-entrega"></p>
   </header>
   <nav><div class="chips" id="chips"></div></nav>
   <main id="secciones"></main>
@@ -125,8 +133,11 @@
 <div class="hoja" id="hoja-resumen" role="dialog" aria-modal="true" aria-labelledby="re-titulo">
   <h3 id="re-titulo">Tu pedido</h3>
   <div id="re-lista"></div>
-  <div class="total"><span>Subtotal</span><span id="re-total"></span></div>
+  <div class="fila-total"><span>Subtotal</span><span id="re-subtotal"></span></div>
+  <div class="fila-total" id="re-fila-domicilio"><span id="re-domicilio-nombre"></span><span id="re-domicilio"></span></div>
+  <div class="total"><span>Total</span><span id="re-total"></span></div>
   <p class="aclara" id="re-aclara"></p>
+  <div class="aviso-minimo" id="re-minimo" hidden></div>
   <div class="error" id="re-error"></div>
   <div class="fila">
     <button class="secundario" id="re-seguir">Seguir eligiendo</button>
@@ -138,7 +149,7 @@
   <div class="caja">
     <div class="icono">✅</div>
     <h2>¡Pedido enviado!</h2>
-    <p>Vuelve a WhatsApp: ahí te pido tu nombre y la dirección para terminar.</p>
+    <p>Vuelve a WhatsApp: ahí te confirmo el pedido y te pido lo que falta para terminar.</p>
     <a class="verde" id="volver" href="#" hidden>Volver a WhatsApp</a>
   </div>
 </div>
@@ -159,6 +170,7 @@
   });
 
   function plata(v) { return "$" + Math.round(v).toLocaleString("es-CO"); }
+  var dom = datos.domicilio;  // {zona, costo, minimo} si es a domicilio y ya dijo su barrio
   function el(tag, clase, texto) {
     var e = document.createElement(tag);
     if (clase) e.className = clase;
@@ -177,6 +189,11 @@
   }
 
   // ------------------------------------------------ la carta
+  var info = [];
+  if (datos.recoger) info.push("🏃 Lo recoges en el local, sin domicilio.");
+  else if (dom) info.push("🛵 Domicilio a " + dom.zona + ": " + plata(dom.costo) + (dom.minimo ? " · pedido mínimo " + plata(dom.minimo) : "") + ".");
+  info.push("⏳ Este link vence en " + datos.vence + ".");
+  document.getElementById("info-entrega").textContent = info.join(" ");
   var chips = document.getElementById("chips"), secciones = document.getElementById("secciones");
   var tarjetas = {};
   datos.secciones.forEach(function (sec, i) {
@@ -255,7 +272,7 @@
   function pintarBarra() {
     var unidades = Object.keys(pedido).reduce(function (a, n) { return a + pedido[n].cantidad; }, 0);
     document.getElementById("unidades").textContent = unidades;
-    document.getElementById("total-barra").textContent = plata(subtotal());
+    document.getElementById("total-barra").textContent = plata(subtotal() + (dom && unidades ? dom.costo : 0));
     revisar.disabled = unidades === 0;
   }
   function cambio(num) { pintarProducto(num); pintarBarra(); }
@@ -334,10 +351,23 @@
       fila.appendChild(el("strong", null, plata(precioUnidad(n) * l.cantidad)));
       lista.appendChild(fila);
     });
-    document.getElementById("re-total").textContent = plata(subtotal());
+    var sub = subtotal();
+    document.getElementById("re-subtotal").textContent = plata(sub);
+    document.getElementById("re-fila-domicilio").hidden = !dom;
+    if (dom) {
+      document.getElementById("re-domicilio-nombre").textContent = "Domicilio (" + dom.zona + ")";
+      document.getElementById("re-domicilio").textContent = plata(dom.costo);
+    }
+    document.getElementById("re-total").textContent = plata(sub + (dom ? dom.costo : 0));
     document.getElementById("re-aclara").textContent = datos.recoger
       ? "Lo recoges en el local: no pagas domicilio."
-      : "El domicilio se suma cuando me digas tu barrio, en WhatsApp.";
+      : dom ? "El total final te lo confirmo en WhatsApp antes de pagar."
+            : "El domicilio se suma cuando me digas tu barrio, en WhatsApp.";
+    var falta = dom && sub < dom.minimo;
+    var minimo = document.getElementById("re-minimo");
+    minimo.hidden = !falta;
+    if (falta) minimo.textContent = "Para " + dom.zona + " el pedido mínimo es " + plata(dom.minimo) + ". Te faltan " + plata(dom.minimo - sub) + ".";
+    enviarBtn.disabled = !!falta;
     error.style.display = "none";
     abrir(document.getElementById("hoja-resumen"));
   });

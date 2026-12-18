@@ -199,6 +199,14 @@
       abrir.addEventListener("click", () => abrirLista(m.chat, m.filas, boton));
       div.appendChild(abrir);
     }
+    for (const bt of m.botones || []) {  // botones del saludo: al tocar uno, al bot le llega su id
+      const tocar = document.createElement("button");
+      tocar.type = "button";
+      tocar.className = "abrir-lista";
+      tocar.textContent = bt.title;
+      tocar.addEventListener("click", () => enviar(m.chat, RUTAS[m.chat], { texto: bt.id, visible: bt.title }));
+      div.appendChild(tocar);
+    }
     if (m.enlace && /^https?:\/\//.test(m.enlace.url)) {  // el botón "Ver la carta" de WhatsApp: abre el link
       const ir = document.createElement("a");
       ir.className = "abrir-lista";

@@ -67,6 +67,21 @@ class ConBoton(str):
         return ConBoton(antes + str(self), self.cuerpo, self.boton, self.url, antes + self.previo)
 
 
+class ConBotones(str):
+    """Un mensaje con hasta 3 botones para tocar (el saludo: Domicilio / Recoger / Hablar con alguien).
+    Sigue siendo el texto con las opciones numeradas: es lo que se manda si Meta no acepta los botones.
+    botones: [(id, título)]. Al tocar uno, llega su id como si el cliente lo hubiera escrito."""
+
+    def __new__(cls, texto, cuerpo, botones):
+        mensaje = super().__new__(cls, texto)
+        mensaje.cuerpo = cuerpo
+        mensaje.botones = [(i, _recortar(titulo, MAX_BOTON)) for i, titulo in botones[:3]]
+        return mensaje
+
+    def __radd__(self, antes):
+        return ConBotones(antes + str(self), antes + self.cuerpo, self.botones)
+
+
 # Un sticker es el id de un archivo ya subido a Meta (solo números) o un link https a una imagen .webp
 # (WhatsApp exige .webp de 512×512 px: hasta 100 KB si es quieto, 500 KB si es animado)
 STICKER = re.compile(r"[0-9]{5,25}|https://[^\s<>\"']{4,300}\.webp")
@@ -158,6 +173,8 @@ def enviar(phone_id, to, texto):
         return True
     if isinstance(texto, ConBoton) and _enviar_boton(phone_id, to, texto):
         return True
+    if isinstance(texto, ConBotones) and _enviar_botones(phone_id, to, texto):
+        return True
     return _mandar(phone_id, to, {"type": "text", "text": {"body": str(texto)}})
 
 
@@ -181,6 +198,17 @@ def _mandar_boton(phone_id, to, cuerpo, mensaje):
         "type": "cta_url",
         "body": {"text": cuerpo},
         "action": {"name": "cta_url", "parameters": {"display_text": mensaje.boton, "url": mensaje.url}},
+    }})
+
+
+def _enviar_botones(phone_id, to, mensaje):
+    if not mensaje.botones or len(mensaje.cuerpo) > MAX_CUERPO:
+        return False
+    return _mandar(phone_id, to, {"type": "interactive", "interactive": {
+        "type": "button",
+        "body": {"text": mensaje.cuerpo},
+        "action": {"buttons": [{"type": "reply", "reply": {"id": i, "title": titulo}}
+                               for i, titulo in mensaje.botones]},
     }})
 
 

@@ -1,17 +1,19 @@
-"""Pruebas de la carta virtual: el cliente elige todo en una página y el bot sigue con nombre, barrio y dirección.
-Lo importante: la página no puede inventar precios ni productos, un link vencido o reemplazado no sirve, y sin
-URL_PUBLICA (o con la carta apagada) el bot sigue pidiendo por el chat como siempre."""
+"""Pruebas de la carta virtual: saludo con botones, el barrio antes de la carta, la página y lo que sigue en el chat.
+Lo importante: la página no puede inventar precios ni productos, el link vence en 1 hora y sirve una sola vez, y
+sin URL_PUBLICA (o con la carta apagada) el bot sigue pidiendo por el chat como siempre."""
 import os
 import re
 import unittest
+from datetime import timedelta
 from unittest import mock
 
-from app import crear_app
+from app import crear_app, procesar_mensaje
 from bot import carta, db, flujo, whatsapp
 from tests.test_flujo import VIERNES_7PM
 from tests.test_recoger_fudo import crear_negocio, pedido_de
 
 URL = "https://bot.ejemplo.com"
+ABIERTO = {d: ("00:00", "00:00") for d in range(7)}
 MENU = {
     1: {"nombre": "Hamburguesa", "precio": 20000, "categoria": "Comidas",
         "adiciones": [{"nombre": "Tocineta", "precio": 3000}, {"nombre": "Queso", "precio": 2000}]},
@@ -20,50 +22,137 @@ MENU = {
         "adiciones": [{"nombre": "Chispas", "precio": 1000}, {"nombre": "Fresa", "precio": 2500}]},
     4: {"nombre": "Hawaiana · Porción", "precio": 7000, "categoria": "Pizza Porción"},
 }
+ZONAS = {1: {"nombre": "Centro", "costo": 3000, "minimo": 15000}}
 
 
-def decir(negocio_id, telefono, texto):
-    return flujo.handle_message(negocio_id, telefono, texto, VIERNES_7PM)
+def decir(negocio_id, telefono, texto, ahora=VIERNES_7PM):
+    return flujo.handle_message(negocio_id, telefono, texto, ahora)
 
 
 def token_de(respuesta):
     return re.search(r"/carta/([A-Za-z0-9_-]+)", respuesta.url).group(1)
 
 
+def estado(telefono, negocio_id="fx-carta"):
+    return db.cargar_sesion(negocio_id, telefono)["estado"]
+
+
 @mock.patch.dict(os.environ, {"URL_PUBLICA": URL})
 class TestCarta(unittest.TestCase):
     def setUp(self):
-        self.n = crear_negocio("fx-carta", menu=MENU, carta={"activo": True, "numero": "573001112233"},
-                               horario={d: ("00:00", "00:00") for d in range(7)})
+        self.n = crear_negocio("fx-carta", menu=MENU, zonas=ZONAS, horario=ABIERTO,
+                               carta={"activo": True, "numero": "573001112233"})
         self.app = crear_app()
         self.cliente = self.app.test_client()
         self.enviados = []
         parche = mock.patch.object(whatsapp, "enviar", side_effect=lambda p, t, m: self.enviados.append((t, m)))
         parche.start()
         self.addCleanup(parche.stop)
+        with db.db() as con:  # los límites de intentos de otras pruebas no cuentan aquí
+            con.execute("DELETE FROM intentos_panel WHERE clave LIKE 'carta%'")
 
-    def link(self, telefono, tipo="1"):
+    def link(self, telefono, tipo="tipo:domicilio"):
         decir("fx-carta", telefono, "hola")
         r = decir("fx-carta", telefono, tipo)
+        if tipo in ("1", "tipo:domicilio"):
+            r = decir("fx-carta", telefono, "1")  # el barrio
         self.assertIsInstance(r, whatsapp.ConBoton)
         return token_de(r)
 
     def mandar(self, token, items):
         return self.cliente.post(f"/carta/{token}", json={"items": items})
 
-    # -------------------------------------------------- el link
-    def test_despues_de_domicilio_manda_el_boton_de_la_carta(self):
-        decir("fx-carta", "ca-1", "hola")
-        r = decir("fx-carta", "ca-1", "1")
+    # -------------------------------------------------- el saludo
+    def test_saludo_corto_con_tres_botones(self):
+        r = decir("fx-carta", "ca-1", "hola")
+        self.assertIsInstance(r, whatsapp.ConBotones)
+        self.assertIn("Te saludamos desde *Prueba fx-carta*, un gusto atenderte", r.cuerpo)
+        self.assertIn("borrar mis datos", r.cuerpo)  # el aviso de datos
+        self.assertEqual([i for i, _ in r.botones], ["tipo:domicilio", "tipo:recoger", "tipo:asesor"])
+        self.assertTrue(all(len(titulo) <= 20 for _, titulo in r.botones))
+        # si Meta no acepta los botones, el texto trae las opciones numeradas
+        self.assertIn("1. 🛵 *Domicilio*", str(r))
+        self.assertIn("3. 👤 *Hablar con alguien*", str(r))
+
+    def test_escribir_el_numero_tambien_sirve(self):
+        decir("fx-carta", "ca-2", "hola")
+        self.assertIn("dónde estás", str(decir("fx-carta", "ca-2", "1")))
+        self.assertEqual(estado("ca-2"), "ZONA")
+
+    def test_boton_viejo_no_se_cuela_como_dato(self):
+        token = self.link("ca-3")
+        self.mandar(token, [{"num": 2, "cantidad": 4}])
+        r = str(decir("fx-carta", "ca-3", "tipo:domicilio"))  # tocó un botón del saludo viejo
+        self.assertIn("ya pasó", r)
+        self.assertEqual(db.cargar_sesion("fx-carta", "ca-3")["estado"], "DIRECCION")
+
+    def test_solo_se_aceptan_botones_conocidos(self):
+        decir("fx-carta", "ca-4", "hola")
+        msg = {"from": "ca-4", "id": "wamid.ca4-raro", "timestamp": "9999999999", "type": "interactive",
+               "interactive": {"type": "button_reply", "button_reply": {"id": "Juan Pérez", "title": "x"}}}
+        procesar_mensaje(self.n["phone_id"], "fx-carta", msg)
+        self.assertEqual(self.enviados, [])
+        self.assertEqual(estado("ca-4"), "TIPO")
+        msg.update(id="wamid.ca4-bueno", interactive={"type": "button_reply",
+                                                       "button_reply": {"id": "tipo:domicilio", "title": "x"}})
+        procesar_mensaje(self.n["phone_id"], "fx-carta", msg)
+        self.assertEqual(estado("ca-4"), "ZONA")
+
+    def test_hablar_con_alguien_pausa_el_bot_un_rato(self):
+        decir("fx-carta", "ca-5", "hola")
+        r = str(decir("fx-carta", "ca-5", "tipo:asesor"))
+        self.assertIn("Ya le avisamos", r)
+        self.assertIn("en silencio", r)
+        self.assertIsNone(decir("fx-carta", "ca-5", "hola? alguien?"))  # el bot no contesta encima
+        self.assertIsNone(decir("fx-carta", "ca-5", "1"))
+        # pasado el tiempo, vuelve a atender
+        despues = VIERNES_7PM + flujo.PAUSA_ASESOR + timedelta(minutes=1)
+        self.assertIsInstance(decir("fx-carta", "ca-5", "quiero pedir", despues), whatsapp.ConBotones)
+
+    def test_hola_saca_de_la_pausa(self):
+        decir("fx-carta", "ca-6", "hola")
+        decir("fx-carta", "ca-6", "3")
+        self.assertIsInstance(decir("fx-carta", "ca-6", "hola"), whatsapp.ConBotones)
+
+    def test_sin_recoger_no_hay_boton_de_recoger(self):
+        crear_negocio("fx-carta2", menu=MENU, zonas=ZONAS, horario=ABIERTO, carta={"activo": True},
+                      recoger={"activo": False})
+        r = decir("fx-carta2", "ca-7", "hola")
+        self.assertEqual([i for i, _ in r.botones], ["tipo:domicilio", "tipo:asesor"])
+        self.assertIn("no tenemos pedidos para recoger", str(decir("fx-carta2", "ca-7", "2")))
+
+    # -------------------------------------------------- el barrio antes de la carta
+    def test_barrio_primero_y_link_que_avisa_que_vence(self):
+        decir("fx-carta", "ca-8", "hola")
+        self.assertIn("Centro", str(decir("fx-carta", "ca-8", "tipo:domicilio")))
+        r = decir("fx-carta", "ca-8", "1")
         self.assertIsInstance(r, whatsapp.ConBoton)
         self.assertEqual(r.boton, "Ver la carta")
+        self.assertIn("domicilio $3.000", r.cuerpo)
+        self.assertIn("pedido mínimo $15.000", r.cuerpo)
+        self.assertIn("El link vence en 1 hora", r.cuerpo)
         self.assertTrue(r.url.startswith(URL + "/carta/"))
-        self.assertIn("Enviar pedido", r.cuerpo)
         self.assertIn(r.url, str(r))  # si el botón no sale, el link va escrito
-        self.assertEqual(db.cargar_sesion("fx-carta", "ca-1")["estado"], "CARTA")
+        self.assertEqual(estado("ca-8"), "CARTA")
+
+    def test_zona_sin_cobertura_se_avisa_antes_de_la_carta(self):
+        crear_negocio("fx-carta3", menu=MENU, horario=ABIERTO, carta={"activo": True},
+                      zonas={1: {"nombre": "Lejos", "costo": 9000, "minimo": 0, "horario": ("06:00", "07:00")}})
+        decir("fx-carta3", "ca-9", "hola")
+        decir("fx-carta3", "ca-9", "1")
+        r = decir("fx-carta3", "ca-9", "1")
+        self.assertNotIsInstance(r, whatsapp.ConBoton)
+        self.assertIn("Lejos", str(r))
+        self.assertEqual(estado("ca-9", "fx-carta3"), "ZONA")
+
+    def test_recoger_va_directo_a_la_carta(self):
+        decir("fx-carta", "ca-10", "hola")
+        r = decir("fx-carta", "ca-10", "tipo:recoger")
+        self.assertIsInstance(r, whatsapp.ConBoton)
+        self.assertIn("Lo recoges en el local", r.cuerpo)
 
     def test_la_base_guarda_solo_la_huella_del_token(self):
-        token = self.link("ca-2")
+        token = self.link("ca-11")
         with db.db() as con:
             guardados = [f["token"] for f in con.execute("SELECT token FROM cartas")]
         self.assertNotIn(token, guardados)
@@ -71,44 +160,37 @@ class TestCarta(unittest.TestCase):
 
     def test_sin_url_publica_pide_por_el_chat(self):
         with mock.patch.dict(os.environ, {"URL_PUBLICA": ""}):
-            decir("fx-carta", "ca-3", "hola")
-            r = decir("fx-carta", "ca-3", "1")
+            r = decir("fx-carta", "ca-12", "hola")
+            self.assertNotIsInstance(r, whatsapp.ConBotones)
+            r = decir("fx-carta", "ca-12", "1")
         self.assertNotIsInstance(r, whatsapp.ConBoton)
-        self.assertEqual(db.cargar_sesion("fx-carta", "ca-3")["estado"], "MENU")
+        self.assertEqual(estado("ca-12"), "MENU")
 
     def test_url_publica_insegura_no_se_usa(self):
         with mock.patch.dict(os.environ, {"URL_PUBLICA": "http://bot.ejemplo.com"}):
             self.assertEqual(carta.url_publica(), "")
 
     def test_chat_vuelve_a_pedir_por_aqui(self):
-        self.link("ca-4")
-        r = str(decir("fx-carta", "ca-4", "chat"))
-        self.assertIn("pidamos por aquí", r)
-        self.assertEqual(db.cargar_sesion("fx-carta", "ca-4")["estado"], "MENU")
+        self.link("ca-13")
+        self.assertIn("pidamos por aquí", str(decir("fx-carta", "ca-13", "chat")))
+        self.assertEqual(estado("ca-13"), "MENU")
 
     def test_otro_texto_recuerda_el_link(self):
-        self.link("ca-5")
-        r = decir("fx-carta", "ca-5", "quiero una hamburguesa")
+        self.link("ca-14")
+        r = decir("fx-carta", "ca-14", "quiero una hamburguesa")
         self.assertIsInstance(r, whatsapp.ConBoton)
         self.assertIn("Ver la carta", r.cuerpo)
 
-    def test_sin_recoger_el_saludo_trae_el_link(self):
-        crear_negocio("fx-carta2", menu=MENU, carta={"activo": True}, recoger={"activo": False},
-                      horario={d: ("00:00", "00:00") for d in range(7)})
-        r = decir("fx-carta2", "ca-6", "hola")
-        self.assertIsInstance(r, whatsapp.ConBoton)
-        self.assertIn("Bienvenido", r.previo)  # el saludo va antes del botón
-        self.assertEqual(db.cargar_sesion("fx-carta2", "ca-6")["estado"], "CARTA")
-
     # -------------------------------------------------- la página
     def test_pagina_muestra_la_carta_con_seguridad(self):
-        token = self.link("ca-7")
+        token = self.link("ca-15")
         r = self.cliente.get(f"/carta/{token}")
         self.assertEqual(r.status_code, 200)
         html = r.get_data(as_text=True)
         self.assertIn("Hamburguesa", html)
-        self.assertIn("Hawaiana", html)
-        self.assertNotIn("Hawaiana · Porción", html)  # el tamaño ya lo dice la sección
+        self.assertIn('"zona": "Centro"', html)  # abre con el domicilio ya calculado
+        self.assertIn('"vence": "1 hora"', html)
+        self.assertIn('og:title', html)
         csp = r.headers["Content-Security-Policy"]
         self.assertIn("default-src 'none'", csp)
         self.assertIn("frame-ancestors 'none'", csp)
@@ -121,20 +203,30 @@ class TestCarta(unittest.TestCase):
     def test_link_inventado_o_reemplazado_no_sirve(self):
         self.assertEqual(self.cliente.get("/carta/" + "x" * 32).status_code, 410)
         self.assertEqual(self.cliente.get("/carta/corto").status_code, 410)
-        viejo = self.link("ca-8")
-        nuevo = token_de(decir("fx-carta", "ca-8", "carta"))
+        viejo = self.link("ca-16")
+        nuevo = token_de(decir("fx-carta", "ca-16", "carta"))
         self.assertEqual(self.cliente.get(f"/carta/{viejo}").status_code, 410)
-        self.assertEqual(self.mandar(viejo, [{"num": 2, "cantidad": 1}]).status_code, 410)
+        self.assertEqual(self.mandar(viejo, [{"num": 2, "cantidad": 4}]).status_code, 410)
         self.assertEqual(self.cliente.get(f"/carta/{nuevo}").status_code, 200)
 
-    def test_link_vencido_no_sirve(self):
-        token = self.link("ca-9")
+    def test_link_vence_en_una_hora(self):
+        token = self.link("ca-17")
         with db.db() as con:
-            con.execute("UPDATE cartas SET creado='2000-01-01T00:00:00'")
+            con.execute("UPDATE cartas SET creado=?", (db.hace_utc(minutes=59),))
+        self.assertEqual(self.cliente.get(f"/carta/{token}").status_code, 200)
+        with db.db() as con:
+            con.execute("UPDATE cartas SET creado=?", (db.hace_utc(minutes=61),))
         self.assertEqual(self.cliente.get(f"/carta/{token}").status_code, 410)
 
+    def test_muchos_links_inventados_se_bloquean(self):
+        for _ in range(carta.MAX_FALLOS_IP):
+            self.cliente.get("/carta/" + "y" * 32)
+        token = self.link("ca-18")
+        self.assertEqual(self.cliente.get(f"/carta/{token}").status_code, 429)
+        self.assertEqual(self.mandar(token, [{"num": 2, "cantidad": 4}]).status_code, 429)
+
     def test_la_pagina_no_puede_colar_datos_raros(self):
-        token = self.link("ca-10")
+        token = self.link("ca-19")
         malos = [
             [],                                                   # vacío
             [{"num": 99, "cantidad": 1}],                         # no existe
@@ -147,96 +239,120 @@ class TestCarta(unittest.TestCase):
             [{"num": 1, "cantidad": 1, "adiciones": [-1]}],
             [{"num": 1, "cantidad": 1, "adiciones": "0"}],
             [{"num": 2, "cantidad": 1, "precio": 1}, "basura"],
+            [{"num": 2, "cantidad": 1}],                          # no alcanza el mínimo del barrio
         ]
         for items in malos:
             with self.subTest(items=items):
                 self.assertEqual(self.mandar(token, items).status_code, 400)
         self.assertEqual(self.cliente.post(f"/carta/{token}", data="no es json").status_code, 400)
-        self.assertEqual(db.cargar_sesion("fx-carta", "ca-10")["carrito"], {})
+        self.assertEqual(db.cargar_sesion("fx-carta", "ca-19")["carrito"], {})
+
+    def test_minimo_del_barrio_se_explica(self):
+        token = self.link("ca-20")
+        r = self.mandar(token, [{"num": 2, "cantidad": 1}])
+        self.assertIn("pedido mínimo es $15.000 y llevas $4.000", r.get_json()["error"])
 
     def test_agotado_no_se_puede_pedir(self):
-        token = self.link("ca-11")
+        token = self.link("ca-21")
         db.marcar_agotado("fx-carta", 2, True)
         self.addCleanup(db.marcar_agotado, "fx-carta", 2, False)
-        r = self.mandar(token, [{"num": 2, "cantidad": 1}])
+        r = self.mandar(token, [{"num": 2, "cantidad": 4}])
         self.assertEqual(r.status_code, 400)
         self.assertIn("agot", r.get_json()["error"])
 
     # -------------------------------------------------- después de enviar
     def test_pedido_completo_desde_la_carta(self):
-        token = self.link("ca-12")
+        token = self.link("ca-22")
         r = self.mandar(token, [{"num": 1, "cantidad": 2, "adiciones": [0]}, {"num": 2, "cantidad": 1},
                                 {"num": 3, "cantidad": 1, "adiciones": [0, 1]}])
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.get_json()["ok"])
         self.assertEqual(r.get_json()["volver"], "https://wa.me/573001112233")
         telefono, mensaje = self.enviados[-1]
-        self.assertEqual(telefono, "ca-12")
+        self.assertEqual(telefono, "ca-22")
         mensaje = str(mensaje)
         self.assertIn("Recibí tu pedido", mensaje)
         self.assertIn("2 x Hamburguesa (+ Tocineta) = $46.000", mensaje)
-        # helado: la adición más cara (fresa) va incluida, se cobran las chispas
-        self.assertIn("$9.000", mensaje)
+        self.assertIn("$9.000", mensaje)  # helado: la adición más cara va incluida
         self.assertIn("Subtotal: $59.000", mensaje)
-        self.assertIn("¿A nombre de quién va el pedido?", mensaje)
-        self.assertIn("zona", str(decir("fx-carta", "ca-12", "Ana")).lower())
-        self.assertIn("dirección", str(decir("fx-carta", "ca-12", "1")))
-        self.assertIn("¿Cómo prefieres pagar?", str(decir("fx-carta", "ca-12", "Calle 1 # 2-3")))
-        decir("fx-carta", "ca-12", "1")      # efectivo
-        decir("fx-carta", "ca-12", "exacto")
-        decir("fx-carta", "ca-12", "si")
-        p = pedido_de("ca-12")
-        self.assertIsNotNone(p)
-        self.assertEqual(p["total"], 59000 + 3000)
-        # ya confirmó: el link no recibe más pedidos
-        self.assertEqual(self.mandar(token, [{"num": 2, "cantidad": 1}]).status_code, 410)
+        self.assertIn("¿Cuál es tu dirección?", mensaje)  # ya dijo el barrio: sigue la dirección
+        self.assertIn("¿A nombre de quién", str(decir("fx-carta", "ca-22", "Calle 1 # 2-3")))
+        self.assertIn("¿Cómo prefieres pagar?", str(decir("fx-carta", "ca-22", "Ana")))  # el nombre, al final
+        decir("fx-carta", "ca-22", "1")      # efectivo
+        decir("fx-carta", "ca-22", "exacto")
+        decir("fx-carta", "ca-22", "si")
+        p = pedido_de("ca-22")
+        self.assertEqual((p["nombre"], p["total"], p["zona"]), ("Ana", 59000 + 3000, "Centro"))
+
+    def test_el_link_es_de_un_solo_uso(self):
+        token = self.link("ca-23")
+        self.assertEqual(self.mandar(token, [{"num": 2, "cantidad": 4}]).status_code, 200)
+        self.assertEqual(self.mandar(token, [{"num": 1, "cantidad": 1}]).status_code, 410)
+        self.assertEqual(db.cargar_sesion("fx-carta", "ca-23")["carrito"], {2: 4})
+        self.assertIn("Ya recibimos tu pedido", self.cliente.get(f"/carta/{token}").get_data(as_text=True))
 
     def test_recoger_salta_barrio_y_direccion(self):
-        token = self.link("ca-13", tipo="2")
-        self.mandar(token, [{"num": 2, "cantidad": 3}])
-        self.assertIn("¿Cómo prefieres pagar?", str(decir("fx-carta", "ca-13", "Luis")))
+        token = self.link("ca-24", tipo="tipo:recoger")
+        self.mandar(token, [{"num": 2, "cantidad": 1}])  # sin mínimo: recoge en el local
+        self.assertIn("¿A nombre de quién", str(self.enviados[-1][1]))
+        self.assertIn("¿Cómo prefieres pagar?", str(decir("fx-carta", "ca-24", "Luis")))
 
     def test_carta_cambia_el_pedido_antes_de_confirmar(self):
-        token = self.link("ca-14")
-        self.mandar(token, [{"num": 2, "cantidad": 1}])
-        decir("fx-carta", "ca-14", "Ana")
-        r = decir("fx-carta", "ca-14", "carta")
+        token = self.link("ca-25")
+        self.mandar(token, [{"num": 2, "cantidad": 4}])
+        decir("fx-carta", "ca-25", "Calle 1 # 2-3")
+        r = decir("fx-carta", "ca-25", "carta")
         self.assertIsInstance(r, whatsapp.ConBoton)
-        self.assertEqual(db.cargar_sesion("fx-carta", "ca-14")["estado"], "ZONA")  # sigue donde iba
+        self.assertEqual(estado("ca-25"), "NOMBRE")  # sigue donde iba
         nuevo = token_de(r)
         html = self.cliente.get(f"/carta/{nuevo}").get_data(as_text=True)
-        self.assertIn('"cantidad": 1', html)  # la página arranca con lo que ya había elegido
+        self.assertIn('"cantidad": 4', html)  # la página arranca con lo que ya había elegido
         self.mandar(nuevo, [{"num": 1, "cantidad": 1}])
-        s = db.cargar_sesion("fx-carta", "ca-14")
+        s = db.cargar_sesion("fx-carta", "ca-25")
         self.assertEqual(s["carrito"], {1: 1})
-        self.assertEqual(s["estado"], "ZONA")  # ya tenía nombre: sigue con el barrio
+        self.assertEqual(s["estado"], "NOMBRE")  # ya tenía barrio y dirección: falta el nombre
         self.assertIn("Recibí tu pedido", str(self.enviados[-1][1]))
 
     def test_carta_apagada_por_el_dueno(self):
-        token = self.link("ca-15")
-        crear_negocio("fx-carta", menu=MENU, carta={"activo": False}, horario={d: ("00:00", "00:00") for d in range(7)})
+        token = self.link("ca-26")
+        crear_negocio("fx-carta", menu=MENU, zonas=ZONAS, horario=ABIERTO, carta={"activo": False})
         self.assertEqual(self.cliente.get(f"/carta/{token}").status_code, 410)
-        r = str(decir("fx-carta", "ca-15", "lo que sea"))
-        self.assertEqual(db.cargar_sesion("fx-carta", "ca-15")["estado"], "MENU")
-        self.assertIn("pidamos por aquí", r)
+        self.assertIn("pidamos por aquí", str(decir("fx-carta", "ca-26", "lo que sea")))
+        self.assertEqual(estado("ca-26"), "MENU")
 
 
-class TestBotonWhatsApp(unittest.TestCase):
-    def test_boton_y_saludo_largo(self):
+class TestBotonesWhatsApp(unittest.TestCase):
+    def mandar(self, mensaje):
         enviados = []
-        m = "x" * 1020 + carta.mensaje("Toca el botón", "https://bot.ejemplo.com/carta/abc")
-        self.assertEqual(m.previo, "x" * 1020)
         with mock.patch.object(whatsapp, "_mandar", side_effect=lambda p, t, c: enviados.append(c) or True):
-            whatsapp.enviar("P", "57300", m)
+            whatsapp.enviar("P", "57300", mensaje)
+        return enviados
+
+    def test_link_y_saludo_largo(self):
+        m = "x" * 1020 + carta.mensaje("Toca el botón", "https://bot.ejemplo.com/carta/abc")
+        enviados = self.mandar(m)
         self.assertEqual(enviados[0]["type"], "text")  # el saludo primero, solo
         self.assertEqual(enviados[1]["interactive"]["type"], "cta_url")
-        self.assertEqual(enviados[1]["interactive"]["body"]["text"], "Toca el botón")
+        self.assertTrue(enviados[1]["interactive"]["body"]["text"].startswith("Toca el botón"))
 
-    def test_mensaje_corto_va_en_uno(self):
-        enviados = []
-        m = "Hola\n\n" + carta.mensaje("Toca el botón", "https://bot.ejemplo.com/carta/abc")
-        with mock.patch.object(whatsapp, "_mandar", side_effect=lambda p, t, c: enviados.append(c) or True):
-            whatsapp.enviar("P", "57300", m)
+    def test_link_corto_va_en_uno(self):
+        enviados = self.mandar("Hola\n\n" + carta.mensaje("Toca el botón", "https://bot.ejemplo.com/carta/abc"))
         self.assertEqual(len(enviados), 1)
-        self.assertEqual(enviados[0]["interactive"]["body"]["text"], "Hola\n\nToca el botón")
+        self.assertIn("vence en 1 hora", enviados[0]["interactive"]["body"]["text"])
         self.assertEqual(enviados[0]["interactive"]["action"]["parameters"]["display_text"], "Ver la carta")
+
+    def test_botones_de_respuesta(self):
+        m = whatsapp.ConBotones("texto con números", "¿Cómo?", [("tipo:domicilio", "🛵 Domicilio"),
+                                                                  ("tipo:asesor", "Hablar con alguien")])
+        enviado = self.mandar(m)[0]
+        self.assertEqual(enviado["interactive"]["type"], "button")
+        self.assertEqual([b["reply"]["id"] for b in enviado["interactive"]["action"]["buttons"]],
+                         ["tipo:domicilio", "tipo:asesor"])
+
+    def test_si_meta_rechaza_los_botones_van_numerados(self):
+        enviados = []
+        m = whatsapp.ConBotones("1. Domicilio", "¿Cómo?", [("tipo:domicilio", "Domicilio")])
+        with mock.patch.object(whatsapp, "_mandar", side_effect=lambda p, t, c: enviados.append(c) or
+                               c["type"] == "text"):
+            whatsapp.enviar("P", "57300", m)
+        self.assertEqual(enviados[-1], {"type": "text", "text": {"body": "1. Domicilio"}})

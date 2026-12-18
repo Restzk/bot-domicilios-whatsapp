@@ -24,9 +24,9 @@ import secrets
 from flask import Blueprint, g, jsonify, render_template, request
 
 from . import cola, config, db, ingredientes, negocios, pagos, textos, whatsapp  # noqa: F401 (pagos antes que textos: se importan entre sí)
-from .calculos import extras_elegidos, plata, precio_unidad, subtotal
+from .calculos import extras_elegidos, plata, precio_unidad, subtotal, zona_de
 
-MINUTOS = 120               # lo que dura un link (la conversación también vence: ver config.SESION_MINUTOS)
+MINUTOS = 60  # el link vence en 1 hora (el mensaje que lo trae lo avisa)
 MAX_LINEAS = 60             # productos distintos en un pedido: nadie necesita más
 TOKEN = re.compile(r"[A-Za-z0-9_-]{20,64}")
 URL_VALIDA = re.compile(r"https://[a-z0-9.-]+(?::[0-9]{1,5})?|http://(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?")
@@ -63,7 +63,12 @@ def nuevo_link(negocio_id, telefono, s):
 
 def mensaje(texto, url):
     """El mensaje con el botón "Ver la carta". Si el botón no llega, el link va escrito en el texto."""
+    texto = f"{texto}\n\n⏳ El link vence en {_duracion()}."
     return whatsapp.ConBoton(f"{texto}\n\n👉 {url}", texto, BOTON, url)
+
+
+def _duracion():
+    return "1 hora" if MINUTOS == 60 else f"{MINUTOS} minutos"
 
 
 def puede_recibir(s, token_huella):
@@ -104,8 +109,22 @@ def datos_de_la_carta(negocio_id, negocio, s):
         secciones.append({"nombre": categoria, "productos": productos})
     llevaba = [{"num": num, "cantidad": cant, "adiciones": (s.get("extras") or {}).get(str(num)) or []}
                for num, cant in (s.get("carrito") or {}).items() if num in negocio["menu"]]
+    zona = None if s.get("recoger") else zona_de(negocio, s)
+    domicilio = {"zona": zona["nombre"], "costo": zona["costo"], "minimo": zona["minimo"]} if zona else None
     return {"secciones": secciones, "carrito": llevaba, "recoger": bool(s.get("recoger")),
-            "maximo": _maximo()}
+            "domicilio": domicilio, "maximo": _maximo(), "vence": _duracion()}
+
+
+def falta_para_el_minimo(negocio, s, pedido):
+    """Si el pedido no alcanza el mínimo del barrio que eligió: el mensaje para la página. Si alcanza: None."""
+    zona = None if s.get("recoger") else zona_de(negocio, s)
+    if not zona:
+        return None
+    sub = subtotal(negocio, {**s, "carrito": pedido["carrito"], "extras": pedido["extras"]})
+    if sub >= zona["minimo"]:
+        return None
+    return (f"Para {zona['nombre']} el pedido mínimo es {plata(zona['minimo'])} y llevas {plata(sub)}. "
+            "Agrega algo más para seguir.")
 
 
 def _maximo():
@@ -168,6 +187,20 @@ def texto_recibido(negocio, s):
 bp = Blueprint("carta", __name__, template_folder="plantillas")
 
 
+# Límite de intentos: links inventados o pedidos rechazados, por IP (y envíos por link)
+VENTANA = 15 * 60
+MAX_FALLOS_IP = 30
+MAX_ENVIOS_LINK = 20
+
+
+def _bloqueado():
+    return db.intentos_fallidos(f"carta:{request.remote_addr}", VENTANA) >= MAX_FALLOS_IP
+
+
+def _fallo():
+    db.registrar_intento_fallido(f"carta:{request.remote_addr}")
+
+
 def _buscar(token):
     """(negocio_id, negocio, telefono, sesión, huella) del link, o None si no existe, venció o es de otro pedido."""
     if not TOKEN.fullmatch(token or ""):
@@ -204,16 +237,26 @@ def _seguridad(respuesta):
     respuesta.headers["X-Robots-Tag"] = "noindex"
     respuesta.headers["X-Content-Type-Options"] = "nosniff"
     respuesta.headers["X-Frame-Options"] = "DENY"
+    if request.is_secure:
+        respuesta.headers["Strict-Transport-Security"] = "max-age=31536000"
     return respuesta
 
 
 @bp.get("/carta/<token>")
 def ver(token):
+    if _bloqueado():
+        return render_template("carta/aviso.html", titulo="Demasiados intentos", negocio=None,
+                               texto="Espera unos minutos e inténtalo de nuevo."), 429
     encontrado = _buscar(token)
     if encontrado is None:
+        _fallo()
         return render_template("carta/aviso.html", titulo="Este link ya venció",
                                texto="Escríbenos “hola” por WhatsApp y te mandamos uno nuevo.", negocio=None), 410
     negocio_id, negocio, telefono, s, token_huella = encontrado
+    if s is not None and s.get("carta_usada") == token_huella:  # ya lo usó: es de un solo uso
+        return render_template("carta/aviso.html", titulo="Ya recibimos tu pedido", negocio=negocio,
+                               texto="Sigue en WhatsApp para terminarlo. Si quieres cambiar algo, escribe “carta”.",
+                               volver=_volver(negocio))
     if s is None or s.get("carta") != token_huella:
         return render_template("carta/aviso.html", titulo="Este link ya venció", negocio=negocio,
                                texto="Escríbenos “hola” por WhatsApp y te mandamos uno nuevo.",
@@ -235,11 +278,19 @@ def _recibir(negocio_id, telefono, token_huella, pedido):
 
 @bp.post("/carta/<token>")
 def enviar(token):
+    if _bloqueado():
+        return jsonify(error="Demasiados intentos. Espera unos minutos e inténtalo de nuevo."), 429
     encontrado = _buscar(token)
     if encontrado is None or not puede_recibir(encontrado[3], encontrado[4]):
+        _fallo()
         return jsonify(error="Este link ya venció. Escríbenos “hola” por WhatsApp y te mandamos uno nuevo."), 410
-    negocio_id, negocio, telefono, _, token_huella = encontrado
+    negocio_id, negocio, telefono, s, token_huella = encontrado
+    envios = f"carta-envio:{token_huella}"
+    if db.intentos_fallidos(envios, VENTANA) >= MAX_ENVIOS_LINK:
+        return jsonify(error="Demasiados intentos con este link. Escríbenos “carta” por WhatsApp."), 429
+    db.registrar_intento_fallido(envios)
     pedido, error = leer_pedido(negocio_id, negocio, request.get_json(silent=True))
+    error = error or falta_para_el_minimo(negocio, s, pedido)
     if error:
         return jsonify(error=error), 400
     # En la fila del cliente, como sus mensajes: así no se cruza con algo que esté escribiendo en ese momento

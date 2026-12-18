@@ -316,15 +316,19 @@ Repite `$pagar` para ver que un aviso duplicado no avisa dos veces a cocina.
 
 ## Carta virtual (pedir en una página, sin tocar opción por opción)
 
-Con la carta prendida, después de *¿domicilio o recoger?* el bot manda un botón **Ver la carta**. El cliente abre
-una página con todo el menú por secciones, elige productos, cantidades y adiciones, toca **Enviar pedido** y vuelve a
-WhatsApp, donde el bot le muestra su pedido y le pide el nombre, el barrio, la dirección y el pago (como siempre).
+Con la carta prendida, el saludo es corto y trae tres botones: **Domicilio**, **Recoger** y **Hablar con alguien**
+(si Meta no acepta los botones, llegan numerados). Con *Domicilio* el bot pide primero el barrio (y avisa ahí si no
+hay cobertura); después manda el botón **Ver la carta**, que ya muestra el domicilio y el total. El cliente elige
+productos, cantidades y adiciones, toca **Enviar pedido** y vuelve a WhatsApp, donde el bot le muestra su pedido y le
+pide la dirección, el nombre y el pago. *Hablar con alguien* avisa al dueño y deja al bot callado en ese chat 30 minutos
+(o hasta que el cliente escriba *hola*).
 
 - Se prende en el panel → **Negocio** → **🍕 Carta virtual**. Ahí también va el número del bot (con el 57) para el
   botón *Volver a WhatsApp*.
 - Necesita `URL_PUBLICA` en el servidor (ej: `https://bot-domicilios-whatsapp.onrender.com`). Sin ella, el bot sigue
   pidiendo por el chat.
-- Cada link es solo de ese cliente, dura 2 horas y deja de servir si pide otro o ya confirmó. En la base solo se
+- Cada link es solo de ese cliente, dura 1 hora (el mensaje lo avisa), sirve una sola vez y deja de servir si pide
+  otro. Hay límite de intentos por IP y por link. En la base solo se
   guarda una huella del link, nunca el link.
 - La página nunca pone precios: el bot revisa todo (productos, agotados, cantidades, adiciones) y calcula con el menú.
 - El cliente puede escribir **chat** para pedir por el chat como antes, o **carta** para cambiar su pedido antes de

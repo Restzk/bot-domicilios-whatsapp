@@ -173,10 +173,13 @@ def _guardar(chat, de, texto):
     boton = texto.boton if filas else None
     # El link a la carta virtual: en WhatsApp es un botón "Ver la carta" debajo del mensaje
     enlace = {"texto": texto.boton, "url": texto.url} if isinstance(texto, whatsapp.ConBoton) else None
-    texto = texto.cuerpo if filas else (texto.previo + texto.cuerpo) if enlace else str(texto)
+    # Los botones del saludo (Domicilio / Recoger / Hablar con alguien): se ven debajo y se pueden tocar
+    botones = ([{"id": i, "title": titulo} for i, titulo in texto.botones]
+               if isinstance(texto, whatsapp.ConBotones) else None)
+    texto = (texto.cuerpo if filas or botones else (texto.previo + texto.cuerpo) if enlace else str(texto))
     with _candado:
         _buzon.append({"id": next(_ids), "chat": chat, "de": de, "texto": _links_de_pago(texto), "filas": filas,
-                       "boton": boton, "enlace": enlace, "hora": datetime.now().strftime("%H:%M")})
+                       "boton": boton, "enlace": enlace, "botones": botones, "hora": datetime.now().strftime("%H:%M")})
         del _buzon[:-MAX_MENSAJES]
 
 
@@ -351,7 +354,11 @@ def cliente():
     # Al tocar una opción de una lista, en el chat se ve su título y al bot le llega su id, como en WhatsApp
     visible = _texto_recibido("visible") or texto
     if texto and _cliente_escribe(visible):
-        _guardar("cliente", "bot", flujo.handle_message(NEGOCIO, TEL_CLIENTE, texto))
+        respuesta = flujo.handle_message(NEGOCIO, TEL_CLIENTE, texto)
+        if respuesta is None:  # pidió hablar con alguien: en WhatsApp el bot no contesta mientras tanto
+            _guardar("cliente", "sistema", "🤖 El bot no responde: este cliente está esperando a alguien del local.")
+        else:
+            _guardar("cliente", "bot", respuesta)
     return jsonify(ok=True)
 
 

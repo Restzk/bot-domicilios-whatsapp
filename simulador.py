@@ -124,6 +124,9 @@ def main():
             print("\nBot (al dueño) >", respuesta, "\n")
             continue
         respuesta = flujo.handle_message(negocio_id, TELEFONO, texto, ahora)
+        if respuesta is None:  # pidió hablar con alguien: el bot está callado en su chat
+            print("\n(El bot no responde: el cliente está esperando a una persona del local.)\n")
+            continue
         print("\nBot >", respuesta, "\n")
         if demo and config.CHECKOUT_WOMPI in respuesta:
             print("(Modo demo: ese link no abre un pago real porque las llaves son de mentira. "

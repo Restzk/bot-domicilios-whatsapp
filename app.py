@@ -68,8 +68,11 @@ def procesar_mensaje(phone_id, negocio_id, msg):
             return
     if tipo == "text":
         respuesta = flujo.handle_message(negocio_id, telefono, msg["text"]["body"])
-    elif tipo == "interactive":  # tocó una opción de una lista: llega el id que le pusimos a esa opción
-        opcion = msg.get("interactive", {}).get("list_reply") or {}
+    elif tipo == "interactive":  # tocó una opción de una lista o un botón: llega el id que le pusimos
+        tocado = msg.get("interactive") or {}
+        opcion = tocado.get("list_reply") or tocado.get("button_reply") or {}
+        if "button_reply" in tocado and opcion.get("id") not in flujo.BOTONES_TIPO:
+            return  # solo se aceptan los botones que manda el bot
         respuesta = flujo.handle_message(negocio_id, telefono, opcion.get("id"))
     elif tipo == "image":
         respuesta = flujo.recibir_comprobante(negocio_id, telefono, msg["image"]["id"])
@@ -82,7 +85,8 @@ def procesar_mensaje(phone_id, negocio_id, msg):
         return  # un 👍 a un mensaje no necesita respuesta
     else:
         respuesta = "Por ahora solo entiendo mensajes de texto 🙏 Escribe *hola* para ver el menú."
-    whatsapp.enviar(phone_id, telefono, respuesta)
+    if respuesta:  # sin respuesta: el cliente pidió hablar con alguien y el bot está callado en su chat
+        whatsapp.enviar(phone_id, telefono, respuesta)
 
 
 def crear_app():

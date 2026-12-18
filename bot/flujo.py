@@ -61,6 +61,9 @@ PALABRAS_DE_SALUDO = {
 }
 MAX_PALABRAS_SALUDO = 8
 VOLVER = ("volver", "atras", "atrás", "categorias", "categorías")
+# Los botones del saludo (con la carta virtual). Solo se aceptan estos ids (ver app.procesar_mensaje)
+BOTONES_TIPO = {"tipo:domicilio": 1, "tipo:recoger": 2, "tipo:asesor": 3}
+PAUSA_ASESOR = timedelta(minutes=30)  # el bot no contesta en ese chat mientras alguien del local lo atiende
 PEDIR_CARTA = ("carta", "ver carta", "ver la carta", "link", "enlace", "cambiar pedido", "cambiar mi pedido",
                "editar pedido")
 PEDIR_POR_CHAT = ("chat", "aqui", "aquí", "por aqui", "por aquí", "pedir aqui", "pedir aquí", "pedir por aqui",
@@ -238,6 +241,23 @@ def texto_tipo_de_pedido(negocio):
             "Escribe *1*, *2* o *3*.")
 
 
+def saludo_con_botones(negocio, extra=""):
+    """El saludo con la carta virtual: corto, el aviso de datos en una línea y botones para tocar.
+    Si Meta no acepta los botones, llega el mismo texto con las opciones numeradas."""
+    cuerpo = (f"¡Hola! 👋 Te saludamos desde *{negocio['nombre']}*, un gusto atenderte.\n\n"
+              f"{textos.texto_aviso_privacidad(negocio)}{extra}¿Cómo quieres tu pedido?")
+    botones = [("tipo:domicilio", "🛵 Domicilio")]
+    numeradas = ["1. 🛵 *Domicilio*"]
+    if ofrece_recoger(negocio):
+        botones.append(("tipo:recoger", "🏃 Recoger"))
+        donde = (negocio.get("recoger") or {}).get("direccion")
+        numeradas.append("2. 🏃 *Recoger en el local*" + (f" ({donde})" if donde else ""))
+    botones.append(("tipo:asesor", "Hablar con alguien"))
+    numeradas.append("3. 👤 *Hablar con alguien*")
+    texto = cuerpo + "\n\n" + "\n".join(numeradas) + "\n\nEscribe el número de la opción."
+    return whatsapp.ConBotones(texto, cuerpo, botones)
+
+
 def _texto_zonas(negocio_id, negocio, ahora=None):
     """La lista de zonas con lo que está cerrado AHORA tachado (y la opción de recoger, si el local la tiene)."""
     return zonas.texto_zonas(negocio_id, negocio, ahora or horario.ahora_en(negocio), ofrece_recoger(negocio))
@@ -251,12 +271,19 @@ def _momento_de_entrega(negocio, s, ahora=None):
     return ahora
 
 
-def _elegir_zona(negocio_id, negocio, n, ahora, s):
+def _elegir_zona(negocio_id, negocio, n, ahora, s, telefono=None):
     """El cliente eligió el barrio n (escribiendo el número o el nombre, o tocándolo en la lista)."""
     zona = negocio["zonas"][n]
     abierta, motivo = zonas.disponible(negocio_id, negocio, n, ahora)
     if not abierta:
         return f"😔 {zona['nombre']}: {motivo}.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
+    if _antes_de_la_carta(s):  # todavía no elige: el mínimo se revisa en la carta
+        s["zona"] = n
+        nota = f"\nℹ️ {zona['nota']}" if zona.get("nota") else ""
+        minimo = f" (pedido mínimo {plata(zona['minimo'])})" if zona["minimo"] else ""
+        return _mandar_carta(negocio_id, negocio, telefono, s,
+                             f"✅ Entregamos en *{zona['nombre']}*: domicilio {plata(zona['costo'])}{minimo}.{nota}"
+                             f"\n\n{TEXTO_CARTA}"), s
     sub = subtotal(negocio, s)
     if sub < zona["minimo"]:
         return (f"Para {zona['nombre']} el pedido mínimo es {plata(zona['minimo'])} y llevas {plata(sub)}.\n"
@@ -287,6 +314,19 @@ TEXTO_RECORDAR_CARTA = ("👆 Para pedir, toca *Ver la carta*, elige lo que quie
                         "¿Prefieres pedir por este chat? Escribe *chat*. ¿Hablar con alguien? Escribe *asesor*.")
 
 
+def _antes_de_la_carta(s):
+    """Con la carta virtual, el barrio se pide ANTES de elegir: el carrito todavía está vacío."""
+    return bool(s.get("carta_primero")) and not s["carrito"]
+
+
+def _despues_de_la_direccion(negocio_id, negocio, telefono, s):
+    """Ya dio la dirección: falta el nombre (con la carta se pide al final) o ya se puede pagar."""
+    if "nombre" not in s:
+        s["estado"] = "NOMBRE"
+        return "📝 ¿A nombre de quién va el pedido?", s
+    return _ir_a_pago(negocio_id, negocio, telefono, s)
+
+
 def _mandar_carta(negocio_id, negocio, telefono, s, texto):
     """Pasa al paso CARTA (o se queda donde iba, si está cambiando un pedido) y arma el mensaje con el link."""
     if not s["carrito"] or s["estado"] in carta.ELIGIENDO:
@@ -307,15 +347,20 @@ def recibir_carta(negocio_id, telefono, token_huella, pedido):
         for campo in ("categoria", "producto", "sugerida", "sugerido", "paga_con"):
             s.pop(campo, None)
         s["sugerencia_ofrecida"] = True  # la carta ya le mostró todo: no se le ofrece nada más
+        s["carta_usada"] = s.pop("carta")  # el link es de un solo uso: para cambiar algo se pide otro
         recibido = carta.texto_recibido(negocio, s) + "\n\n"
+        zona = None if s.get("recoger") else zona_de(negocio, s)
+        if not s.get("recoger") and (zona is None or subtotal(negocio, s) < zona["minimo"]):
+            s.pop("zona", None)  # sin barrio (pidió por el chat antes) o ya no alcanza el mínimo: se elige ahora
+            s["estado"] = "ZONA"
+            return recibido + _texto_zonas(negocio_id, negocio), s
+        if not s.get("recoger") and not s.get("direccion"):
+            s["estado"] = "DIRECCION"
+            return recibido + "📍 ¿Cuál es tu dirección? (calle, número y alguna referencia)", s
         if "nombre" not in s:
             s["estado"] = "NOMBRE"
-            return recibido + "¿A nombre de quién va el pedido?", s
-        zona = None if s.get("recoger") else zona_de(negocio, s)
-        if s.get("recoger") or (zona and s.get("direccion") and subtotal(negocio, s) >= zona["minimo"]):
-            respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)  # ya tenía todo: falta el pago
-            return recibido + str(respuesta), s
-        respuesta, s = _pedir_datos(negocio_id, negocio, s)
+            return recibido + "📝 ¿A nombre de quién va el pedido?", s
+        respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)  # ya tenía todo: falta el pago
         return recibido + str(respuesta), s
 
     return _con_sesion(negocio_id, telefono, procesar)
@@ -504,7 +549,8 @@ def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
             s[campo] = {k: v for k, v in s[campo].items() if k.isdigit() and int(k) in vigentes}
     if s.get("categoria") not in textos.categorias(negocio) or not textos.usa_categorias(negocio):
         s.pop("categoria", None)
-    if not s["carrito"] and s["estado"] not in ("CARTA", "MENU", "REEMPLAZO", "CANTIDAD"):
+    if not s["carrito"] and s["estado"] not in ("CARTA", "MENU", "REEMPLAZO", "CANTIDAD", "ASESOR") \
+            and not _antes_de_la_carta(s):
         s["estado"] = "MENU"
         return "El menú cambió y tu pedido quedó vacío 😅 Elige de nuevo.\n\n" + _menu(negocio_id, negocio, s)
     if s["estado"] in ("REEMPLAZO", "CANTIDAD", "ADICIONES") and s["producto"] not in negocio["menu"]:
@@ -540,6 +586,13 @@ def _pedir_persona(negocio_id, negocio, telefono, ahora, s):
     if db.pedir_persona(negocio_id, telefono, datos.get("nombre"), datos.get("pedido_id")):
         notificaciones.persona_pedida(negocio, telefono, datos.get("nombre"), datos.get("pedido_id"))
     pidiendo = s is not None and s["estado"] != "FIN"
+    if carta.activa(negocio) and (s is None or (s["estado"] in ("TIPO", "CARTA", "ZONA", "ASESOR") and not s["carrito"])):
+        # Todavía no pedía nada: el bot se calla en este chat un rato para no responderle encima a la persona
+        pausa = {**(s or nueva_sesion()), "estado": "ASESOR", "asesor_hasta": (ahora + PAUSA_ASESOR).isoformat()}
+        minutos = int(PAUSA_ASESOR.total_seconds() // 60)
+        return (textos.texto_persona(negocio, horario.esta_abierto(negocio, ahora), False)
+                + f"\n\n🤖 El bot queda en silencio en este chat por {minutos} minutos. "
+                  "Si quieres pedir con el bot antes, escribe *hola*."), pausa
     return textos.texto_persona(negocio, horario.esta_abierto(negocio, ahora), pidiendo), s
 
 
@@ -687,6 +740,14 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     t = " ".join(t.split())
     # El número que escribió el cliente, o None. Solo dígitos 0-9: isdigit() acepta "²" y int() revienta
     n = int(t) if re.fullmatch(r"[0-9]{1,4}", t) else None
+    if t in BOTONES_TIPO:  # tocó un botón del saludo
+        if s is not None and s["estado"] == "TIPO":
+            n = BOTONES_TIPO[t]
+            t = str(n)
+        elif s is not None and s["estado"] != "ASESOR":
+            return "Esa opción ya pasó 🙂 Responde a la última pregunta, o escribe *hola* para empezar de nuevo.", s
+        else:
+            t = "hola"  # su conversación ya venció (o estaba con un asesor): empieza de nuevo
 
     # Derecho a borrar sus datos (Ley 1581): funciona en cualquier momento, aunque el negocio esté cerrado
     if t in ("borrar mis datos", "borrar datos"):
@@ -706,6 +767,13 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     # Hablar con una persona: funciona en cualquier momento, aunque el negocio esté cerrado o en pausa
     if _pide_persona(t, s):
         return _pedir_persona(negocio_id, negocio, telefono, ahora, s)
+
+    # Pidió hablar con alguien: el bot no contesta en su chat por un rato (o hasta que escriba "hola")
+    if s is not None and s["estado"] == "ASESOR":
+        hasta = datetime.fromisoformat(s["asesor_hasta"]) if s.get("asesor_hasta") else ahora
+        if ahora < hasta and t not in config.SALUDOS:
+            return None, s
+        s = None  # se acabó la pausa: empieza de nuevo
 
     # Cómo va mi pedido: siempre el pedido de ESTE teléfono (nadie puede consultar el de otra persona)
     if t in ESTADO and (s is None or s["estado"] != "COMENTARIO"):
@@ -762,11 +830,12 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
                       f"{textos.texto_aviso_privacidad(negocio)}"
                       "👤 Si en algún momento prefieres que te atienda alguien del equipo, escribe *asesor*.\n\n"
                       + extra)
-        if ofrece_recoger(negocio):  # primero: ¿domicilio o recoger? (o hablar con un asesor)
+        if carta.activa(negocio):  # con carta virtual: saludo corto con botones
+            nueva["estado"] = "TIPO"
+            saludo = saludo_con_botones(negocio, extra)
+        elif ofrece_recoger(negocio):  # primero: ¿domicilio o recoger? (o hablar con un asesor)
             nueva["estado"] = "TIPO"
             saludo = bienvenida + texto_tipo_de_pedido(negocio)
-        elif carta.activa(negocio):  # sin "recoger": directo a la carta virtual
-            saludo = bienvenida + _mandar_carta(negocio_id, negocio, telefono, nueva, TEXTO_CARTA)
         else:
             saludo = bienvenida + _menu(negocio_id, negocio)
         # El sticker de bienvenida (si el restaurante puso uno) sale antes del saludo
@@ -789,7 +858,10 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
     if estado == "TIPO":
         if t in ("repetir", "lo de siempre", "lo mismo"):
             return _repetir(negocio_id, negocio, telefono, s)
-        if n == 2 or t in ("recoger", "recogerlo", "recoger en el local", "paso por el", "paso por él"):
+        quiere_recoger = n == 2 or t in ("recoger", "recogerlo", "recoger en el local", "paso por el", "paso por él")
+        if quiere_recoger and not ofrece_recoger(negocio):
+            return "😔 Por ahora no tenemos pedidos para recoger en el local.\n\n" + saludo_con_botones(negocio), s
+        if quiere_recoger:
             s["recoger"] = True
             if carta.activa(negocio):
                 return _mandar_carta(negocio_id, negocio, telefono, s,
@@ -797,13 +869,17 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             s["estado"] = "MENU"
             return "🏃 ¡Listo! Lo recoges en el local, sin costo de domicilio.\n\n" + _menu(negocio_id, negocio, s), s
         if n == 1 or t in ("domicilio", "a domicilio"):
-            if carta.activa(negocio):
-                return _mandar_carta(negocio_id, negocio, telefono, s,
-                                     "🛵 ¡Listo, te lo llevamos!\n\n" + TEXTO_CARTA), s
+            if carta.activa(negocio):  # primero el barrio: así la carta ya muestra el domicilio y el total
+                s["carta_primero"] = True
+                s["estado"] = "ZONA"
+                return ("🛵 ¡Listo, te lo llevamos! Primero dime dónde estás, para calcular el domicilio.\n\n"
+                        + _texto_zonas(negocio_id, negocio, ahora)), s
             s["estado"] = "MENU"
             return "🛵 ¡Listo, te lo llevamos! Mira lo que tenemos:\n\n" + _menu(negocio_id, negocio, s), s
         if n == 3:  # hablar con un asesor (escribir "asesor" también funciona en cualquier momento)
             return _pedir_persona(negocio_id, negocio, telefono, ahora, s)
+        if carta.activa(negocio):
+            return "Toca una de las opciones 👇\n\n" + saludo_con_botones(negocio), s
         return ("Escribe *1* para domicilio, *2* para recoger en el local o *3* para hablar con un asesor.\n\n"
                 + texto_tipo_de_pedido(negocio)), s
 
@@ -915,38 +991,41 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if len(nombre) > MAX_NOMBRE:
             return f"El nombre es muy largo (máximo {MAX_NOMBRE} letras).", s
         s["nombre"] = nombre.title()
-        if s.get("recoger"):
+        if s.get("recoger") or (s.get("direccion") and zona_de(negocio, s)):  # ya tiene todo: falta el pago
             respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
             return f"¡Mucho gusto, {s['nombre']}! 😊\n\n" + respuesta, s
         s["estado"] = "ZONA"
         return f"¡Mucho gusto, {s['nombre']}! 😊\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
 
     if estado == "ZONA":
-        if t in ("agregar", "mas", "más"):  # volver a sumar productos
+        if t in ("agregar", "mas", "más") and not _antes_de_la_carta(s):  # volver a sumar productos
             s["estado"] = "MENU"
             return ("Claro, sigue agregando. Elige otro producto, o escribe *0* para terminar.\n\n"
                     + _menu(negocio_id, negocio, s)), s
         if t in ("recoger", "lo recojo", "paso por el", "paso por él") and ofrece_recoger(negocio):
             s["recoger"] = True
             s.pop("zona", None)
+            if _antes_de_la_carta(s):
+                return _mandar_carta(negocio_id, negocio, telefono, s,
+                                     "🏃 ¡Listo! Lo recoges en el local, sin costo de domicilio.\n\n" + TEXTO_CARTA), s
             respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
             return "🏃 ¡Listo! Lo recoges en el local, sin domicilio.\n\n" + respuesta, s
         toque_zona = ZONA_DE_LISTA.fullmatch(t)
         if toque_zona:  # tocó un barrio, un grupo de letras ("Ver barrios") o "Ver más"
             que, a, b = toque_zona.groups()
             if que == "zona" and a and int(a) in negocio["zonas"]:
-                return _elegir_zona(negocio_id, negocio, int(a), ahora, s)
+                return _elegir_zona(negocio_id, negocio, int(a), ahora, s, telefono)
             if que == "barrios" and a:
                 lista = zonas.lista_de_grupo(negocio_id, negocio, int(a), ahora, int(b or 1))
                 if lista is not None:
                     return lista, s
             return _texto_zonas(negocio_id, negocio, ahora), s
         if n in negocio["zonas"]:
-            return _elegir_zona(negocio_id, negocio, n, ahora, s)
+            return _elegir_zona(negocio_id, negocio, n, ahora, s, telefono)
         if n is None and zonas.muchas(negocio):  # escribió (parte de) el nombre de su barrio
             encontradas = zonas.buscar(negocio, texto)
             if len(encontradas) == 1:
-                return _elegir_zona(negocio_id, negocio, encontradas[0], ahora, s)
+                return _elegir_zona(negocio_id, negocio, encontradas[0], ahora, s, telefono)
             escrito = " ".join(texto.split())[:40]
             if encontradas:
                 return zonas.lista_de_barrios(negocio_id, negocio, encontradas, ahora,
@@ -980,7 +1059,7 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if ENLACE.search(direccion):
             return SIN_ENLACES, s
         s["direccion"] = direccion
-        return _ir_a_pago(negocio_id, negocio, telefono, s)
+        return _despues_de_la_direccion(negocio_id, negocio, telefono, s)
 
     if estado == "PAGO":
         metodos = pagos.metodos_pago(negocio)
@@ -1166,6 +1245,14 @@ def _cobrar_por_distancia(negocio_id, negocio, telefono, direccion, s):
         s["estado"] = "ZONA"
         return f"📍 ¡Gracias! Pero {motivo} 😔\n\n" + _texto_zonas(negocio_id, negocio), s
     tramo = zona_de(negocio, {"zona": POR_GPS, "km": km})
+    if _antes_de_la_carta(s):  # todavía no elige: la carta abre con el domicilio ya calculado
+        s["zona"] = POR_GPS
+        if len(direccion) >= 6:
+            s["direccion"] = direccion
+        minimo = f" (pedido mínimo {plata(tramo['minimo'])})" if tramo["minimo"] else ""
+        return _mandar_carta(negocio_id, negocio, telefono, s,
+                             f"📍 Estás a {zonas.km_texto(km)} del local: domicilio *{plata(tramo['costo'])}*{minimo}."
+                             f"\n\n{TEXTO_CARTA}"), s
     sub = subtotal(negocio, s)
     if sub < tramo["minimo"]:
         s.pop("zona", None)
@@ -1182,8 +1269,8 @@ def _cobrar_por_distancia(negocio_id, negocio, telefono, direccion, s):
         return f"{precio} Sigamos donde íbamos 🙂", s
     if len(direccion) >= 6:  # WhatsApp a veces manda también la dirección escrita del lugar
         s["direccion"] = direccion
-        respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
-        return f"{precio}\n📍 {direccion}\n\n" + respuesta, s
+        respuesta, s = _despues_de_la_direccion(negocio_id, negocio, telefono, s)
+        return f"{precio}\n📍 {direccion}\n\n" + str(respuesta), s
     s["estado"] = "DIRECCION"
     return (f"{precio}\nAhora escribe tu dirección (calle, número, apto o una referencia) para que el domiciliario "
             "te encuentre."), s
@@ -1220,8 +1307,8 @@ def recibir_ubicacion(negocio_id, telefono, latitud, longitud, direccion=None):
         if s["estado"] == "DIRECCION":
             if len(direccion) >= 6:  # WhatsApp a veces manda también la dirección escrita del lugar
                 s["direccion"] = direccion
-                respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
-                return f"📍 Ubicación recibida: {direccion}\n\n" + respuesta, s
+                respuesta, s = _despues_de_la_direccion(negocio_id, negocio, telefono, s)
+                return f"📍 Ubicación recibida: {direccion}\n\n" + str(respuesta), s
             return ("📍 ¡Ubicación recibida! Ahora escribe la dirección o una referencia "
                     "(barrio, casa, apto) para que el domiciliario te encuentre."), s
         if s["estado"] == "CONFIRMAR":
