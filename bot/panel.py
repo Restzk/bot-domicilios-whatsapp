@@ -25,7 +25,7 @@ from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, rend
                    url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import cola, config, db, dueno, flujo, fudo, horario, ingredientes, negocios, pagos, textos, whatsapp
+from . import carta, cola, config, db, dueno, flujo, fudo, horario, ingredientes, negocios, pagos, textos, whatsapp
 from . import zonas as zonas_entrega  # "zonas" se usa como variable dentro del formulario del negocio
 from .calculos import leer_ubicacion, plata, usa_gps
 
@@ -102,7 +102,7 @@ def cabeceras(respuesta):
 
 @bp.app_context_processor
 def para_plantillas():
-    if request.blueprint == "sitio":  # páginas públicas: sin sesión ni cookie (y funcionan sin PANEL_SECRET_KEY)
+    if request.blueprint in ("sitio", "carta"):  # páginas públicas: sin sesión ni cookie (y funcionan sin PANEL_SECRET_KEY)
         return {}
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(32)
@@ -417,7 +417,8 @@ def datos_negocio(negocio_id, negocio):
             flash("✅ Datos guardados.")
         return redirect(url_for("panel.datos_negocio"))
     return render_template("panel/negocio.html", negocio=negocio, dias=config.DIAS, config_tiempo=config.TIEMPO_ENTREGA,
-                           fudo_llaves=fudo.llaves_puestas(negocio), prefijo=negocio.get("prefijo_env", ""))
+                           fudo_llaves=fudo.llaves_puestas(negocio), prefijo=negocio.get("prefijo_env", ""),
+                           url_carta=carta.url_publica())
 
 
 def _leer_formulario_negocio(negocio, form):
@@ -460,6 +461,12 @@ def _leer_formulario_negocio(negocio, form):
     if recoger["activo"] and not direccion_local:
         errores.append("Para ofrecer 'recoger en el local' escribe la dirección del local.")
     nuevo["recoger"] = recoger
+
+    # Carta virtual
+    numero_carta = re.sub(r"\D", "", form.get("carta_numero") or "")
+    if numero_carta and not 10 <= len(numero_carta) <= 15:
+        errores.append("El número de WhatsApp del bot (carta virtual) debe tener entre 10 y 15 números, con el 57.")
+    nuevo["carta"] = {"activo": bool(form.get("carta_activo")), "numero": numero_carta or None}
 
     # Fudo (las llaves NO van aquí: se ponen en el servidor)
     domicilio_fudo = (form.get("fudo_domicilio") or "").strip()

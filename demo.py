@@ -5,6 +5,7 @@ tramitan las cuentas de Meta y Wompi que se necesitan para usarlo de verdad.
   python demo.py            abre http://127.0.0.1:5000/demo en tu navegador
   python demo.py 8080       en otro puerto
   python demo.py --sin-abrir   sin abrir el navegador solo
+  python demo.py --bambinos    con la carta, los barrios y el nombre de Bambino's (lo demás sigue siendo de mentira)
 Para cerrarla: Ctrl+C en esta ventana.
 
 Usa su propia base de datos (demo.db, o demo-<puerto>.db en otro puerto), separada de la del bot real, y empieza
@@ -30,6 +31,7 @@ os.environ.update({
     "PANEL_SECRET_KEY": secrets.token_urlsafe(32),  # nueva en cada arranque
     "PANEL_COOKIE_SEGURA": "0",                     # en tu PC es http, no https
     "COLA_SINCRONA": "1",                           # los avisos aparecen al instante
+    "URL_PUBLICA": f"http://127.0.0.1:{PUERTO}",    # los links a la carta virtual abren en tu PC
     "TAREAS_AUTOMATICAS": "0",                      # sin respaldos de la base de demostración
     "WHATSAPP_TOKEN": "",                           # nunca manda mensajes reales
     "VERIFY_TOKEN": "demo", "META_APP_SECRET": "demo",
@@ -38,6 +40,11 @@ os.environ.update({
     "DEMO_WOMPI_INTEGRITY": "demo_integrity_secret",
     "DEMO_WOMPI_EVENTS": "demo_events_secret",
 })
+
+if "--bambinos" in sys.argv:
+    os.environ["DEMO_RESTAURANTE"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "restaurantes",
+                                                  "bambinos.json")
+    os.environ["DEMO_DIRECCION_LOCAL"] = "Carrera 32 # 14C-05, Cali"
 
 from app import app  # noqa: E402  (tiene que ir después de fijar las variables)
 from bot import demo  # noqa: E402

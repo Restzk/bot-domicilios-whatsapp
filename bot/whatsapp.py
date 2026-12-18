@@ -50,6 +50,23 @@ class ConLista(str):
         return ConLista(texto, cuerpo, self.filas, self.boton)
 
 
+class ConBoton(str):
+    """Un mensaje con un botón que abre un link (la carta virtual). Sigue siendo texto normal con el link escrito:
+    es lo que se manda si el botón no se puede enviar. "cuerpo" es lo que se ve encima del botón.
+    "aviso" + mensaje conserva el botón."""
+
+    def __new__(cls, texto, cuerpo, boton, url, previo=""):
+        mensaje = super().__new__(cls, texto)
+        mensaje.cuerpo = cuerpo
+        mensaje.boton = _recortar(boton, MAX_BOTON)
+        mensaje.url = url
+        mensaje.previo = previo  # lo que va antes (p. ej. el saludo con el aviso de datos)
+        return mensaje
+
+    def __radd__(self, antes):
+        return ConBoton(antes + str(self), self.cuerpo, self.boton, self.url, antes + self.previo)
+
+
 # Un sticker es el id de un archivo ya subido a Meta (solo números) o un link https a una imagen .webp
 # (WhatsApp exige .webp de 512×512 px: hasta 100 KB si es quieto, 500 KB si es animado)
 STICKER = re.compile(r"[0-9]{5,25}|https://[^\s<>\"']{4,300}\.webp")
@@ -139,7 +156,32 @@ def enviar(phone_id, to, texto):
         texto = texto.base
     if isinstance(texto, ConLista) and _enviar_lista(phone_id, to, texto):
         return True
+    if isinstance(texto, ConBoton) and _enviar_boton(phone_id, to, texto):
+        return True
     return _mandar(phone_id, to, {"type": "text", "text": {"body": str(texto)}})
+
+
+def _enviar_boton(phone_id, to, mensaje):
+    """Todo en un mensaje con el botón; si no cabe (el saludo es largo), lo de antes va primero como texto."""
+    if len(mensaje.cuerpo) > MAX_CUERPO:
+        return False
+    cuerpo = mensaje.previo + mensaje.cuerpo
+    if len(cuerpo) > MAX_CUERPO:
+        if not _mandar(phone_id, to, {"type": "text", "text": {"body": mensaje.previo.rstrip()}}):
+            return False
+        cuerpo = mensaje.cuerpo
+        if not _mandar_boton(phone_id, to, cuerpo, mensaje):  # el saludo ya salió: solo falta el link
+            _mandar(phone_id, to, {"type": "text", "text": {"body": f"{cuerpo}\n\n👉 {mensaje.url}"}})
+        return True
+    return _mandar_boton(phone_id, to, cuerpo, mensaje)
+
+
+def _mandar_boton(phone_id, to, cuerpo, mensaje):
+    return _mandar(phone_id, to, {"type": "interactive", "interactive": {
+        "type": "cta_url",
+        "body": {"text": cuerpo},
+        "action": {"name": "cta_url", "parameters": {"display_text": mensaje.boton, "url": mensaje.url}},
+    }})
 
 
 def _enviar_lista(phone_id, to, mensaje):

@@ -152,6 +152,13 @@ def iniciar_db():
                 desbloqueado_hasta  TEXT             -- hasta cuándo valen los comandos sin volver a pedir el PIN
             )""")
         con.execute("""
+            CREATE TABLE IF NOT EXISTS cartas (
+                token        TEXT PRIMARY KEY,   -- sha256 del link de la carta (el link en sí no se guarda)
+                negocio_id   TEXT NOT NULL,
+                telefono     TEXT NOT NULL,
+                creado       TEXT NOT NULL
+            )""")
+        con.execute("""
             CREATE TABLE IF NOT EXISTS pide_persona (
                 id           INTEGER PRIMARY KEY AUTOINCREMENT,
                 negocio_id   TEXT NOT NULL,
@@ -263,6 +270,7 @@ def mensaje_nuevo(mensaje_id, telefono=None):
             con.execute("DELETE FROM mensajes WHERE recibido < ?", (limite,))
             con.execute("DELETE FROM sesiones WHERE actualizado < ?", (limite,))
             con.execute("DELETE FROM pide_persona WHERE creado < ?", (limite,))
+            con.execute("DELETE FROM cartas WHERE creado < ?", (limite,))
         return cur.rowcount == 1
 
 
@@ -305,6 +313,7 @@ def borrar_datos_cliente(negocio_id, telefono):
         con.execute("DELETE FROM sesiones WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
         con.execute("DELETE FROM mensajes WHERE telefono=?", (telefono,))
         con.execute("DELETE FROM pide_persona WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
+        con.execute("DELETE FROM cartas WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
         con.execute("UPDATE calificaciones SET telefono=?, comentario=NULL WHERE negocio_id=? AND telefono=?",
                     (anonimo, negocio_id, telefono))
         con.execute("DELETE FROM sellos WHERE negocio_id=? AND cliente=?", (negocio_id, cliente_huella(negocio_id, telefono)))
@@ -531,6 +540,22 @@ def guardar_sesion(negocio_id, telefono, s):
 def borrar_sesion(negocio_id, telefono):
     with db() as con:
         con.execute("DELETE FROM sesiones WHERE negocio_id=? AND telefono=?", (negocio_id, telefono))
+
+
+# ---------------------------------------------------------------- links a la carta virtual
+def crear_carta(token, negocio_id, telefono):
+    """Anota un link nuevo a la carta. token es el sha256 del link: quien lea la base no puede abrir cartas."""
+    with db() as con:
+        con.execute("INSERT OR REPLACE INTO cartas (token, negocio_id, telefono, creado) VALUES (?,?,?,?)",
+                    (token, negocio_id, telefono, ahora_utc()))
+
+
+def carta_por_token(token, minutos):
+    """(negocio_id, telefono) del link, o None si no existe o tiene más de "minutos"."""
+    with db() as con:
+        fila = con.execute("SELECT negocio_id, telefono FROM cartas WHERE token=? AND creado >= ?",
+                           (token, hace_utc(minutes=minutos))).fetchone()
+    return (fila["negocio_id"], fila["telefono"]) if fila else None
 
 
 # ---------------------------------------------------------------- pedidos
@@ -815,7 +840,7 @@ def reiniciar_negocio(negocio_id, telefonos=()):
     """Borra pedidos, conversaciones, agotados y pausa de UN negocio (solo para el de demostración)."""
     with db() as con:
         for tabla in ("pedidos", "sesiones", "agotados", "ingredientes_agotados", "pausas", "pide_persona", "cupones", "cupones_usados",
-                      "sellos", "calificaciones", "fudo_envios", "cierres"):
+                      "sellos", "calificaciones", "fudo_envios", "cierres", "cartas"):
             con.execute(f"DELETE FROM {tabla} WHERE negocio_id=?", (negocio_id,))
         con.executemany("DELETE FROM mensajes WHERE telefono=?", [(t,) for t in telefonos])
         # Si ya no queda ningún pedido de nadie, la numeración vuelve a empezar en #1 (solo pasa en la base de la demo)

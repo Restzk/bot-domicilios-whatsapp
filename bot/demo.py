@@ -148,6 +148,8 @@ def negocio_demo():
         # Recoger en el local: al saludar, el bot pregunta "¿domicilio o recoger?"
         "recoger": {"activo": True, "direccion": "Calle 85 #12-34, Chapinero (dirección de ejemplo)",
                     "tiempo": "20 minutos"},
+        # Carta virtual: después de "domicilio o recoger" el bot manda el link para elegir todo en una página
+        "carta": {"activo": True, "numero": None},
         # Fudo SIMULADO: los pedidos pagados "llegan a Fudo" y se ve en el celular del dueño (ver _venta_fudo_demo)
         "fudo": {"activo": True, "enviar_efectivo": False, "producto_domicilio": "9999"},
         "pagos": {
@@ -169,10 +171,12 @@ def _guardar(chat, de, texto):
     # Igual que en WhatsApp real: si trae lista para tocar se ve el cuerpo con su botón; si no, el texto numerado
     filas = texto.filas if isinstance(texto, whatsapp.ConLista) else None
     boton = texto.boton if filas else None
-    texto = texto.cuerpo if filas else str(texto)
+    # El link a la carta virtual: en WhatsApp es un botón "Ver la carta" debajo del mensaje
+    enlace = {"texto": texto.boton, "url": texto.url} if isinstance(texto, whatsapp.ConBoton) else None
+    texto = texto.cuerpo if filas else (texto.previo + texto.cuerpo) if enlace else str(texto)
     with _candado:
         _buzon.append({"id": next(_ids), "chat": chat, "de": de, "texto": _links_de_pago(texto), "filas": filas,
-                       "boton": boton, "hora": datetime.now().strftime("%H:%M")})
+                       "boton": boton, "enlace": enlace, "hora": datetime.now().strftime("%H:%M")})
         del _buzon[:-MAX_MENSAJES]
 
 
@@ -246,10 +250,30 @@ def desconectar_buzon():
     fudo.crear_venta, fudo.llaves_puestas = _originales["crear_venta"], _originales["llaves_puestas"]
 
 
+def negocio_de_la_demo():
+    """El negocio de ejemplo, o con la carta de un restaurante de verdad (python demo.py --bambinos).
+    Del restaurante se toman solo el nombre, el menú, los barrios y las sugerencias: lo demás sigue siendo de
+    demostración (abierto 24 horas, pagos de mentira, sin Fudo y sin enviar nada a nadie)."""
+    base = negocio_demo()
+    archivo = os.environ.get("DEMO_RESTAURANTE")
+    if not archivo:
+        return base
+    with open(archivo, encoding="utf-8") as f:
+        real = negocios.desde_json(f.read())
+    base.update(nombre=real["nombre"], emoji=real.get("emoji") or base["emoji"], menu=real["menu"],
+                zonas=real["zonas"], sugerencias=real.get("sugerencias") or [], sticker=None)
+    base["recoger"] = {"activo": True, "direccion": os.environ.get("DEMO_DIRECCION_LOCAL") or "Dirección del local",
+                       "tiempo": "20 minutos"}
+    base["fudo"] = {"activo": False, "enviar_efectivo": False, "producto_domicilio": None}
+    base.pop("ubicacion_local", None)
+    base.pop("tarifas_km", None)
+    return base
+
+
 def reiniciar():
     """Deja la demo como nueva: sin pedidos, sin conversaciones y con el menú original."""
     db.reiniciar_negocio(NEGOCIO, (TEL_CLIENTE, TEL_DUENO))
-    negocios.guardar(NEGOCIO, negocio_demo())
+    negocios.guardar(NEGOCIO, negocio_de_la_demo())
     _crear_cupon_demo()
     with _candado:
         _buzon.clear()
@@ -262,7 +286,7 @@ def _crear_cupon_demo():
 def registrar(app):
     conectar_buzon()
     if NEGOCIO not in config.NEGOCIOS:
-        negocios.guardar(NEGOCIO, negocio_demo())
+        negocios.guardar(NEGOCIO, negocio_de_la_demo())
     _crear_cupon_demo()
     app.register_blueprint(bp)
 

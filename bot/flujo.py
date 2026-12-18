@@ -10,6 +10,9 @@ Atajos y extras:
   - "estado" en cualquier momento: cómo va su último pedido.
   - REEMPLAZO: si el producto lleva un ingrediente agotado ("agotado carne desmechada por pollo desmechado"),
     antes de la cantidad se le cuenta el cambio y se le pregunta si lo quiere así (ver ingredientes.py).
+  - CARTA (si el restaurante la tiene prendida): en vez de elegir producto por producto en el chat, el cliente
+    recibe un link a la carta virtual, arma todo ahí y lo envía (ver carta.py). Sigue en NOMBRE.
+    "chat" vuelve a pedir por aquí; "carta" (antes de confirmar) manda un link para cambiar el pedido.
   - Después de que el dueño marca "entregado", el cliente califica de 1 a 5 (y, si fue mala, deja un
     comentario: COMENTARIO).
 En cualquier momento puede mandar su ubicación de WhatsApp (ver recibir_ubicacion).
@@ -21,6 +24,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from . import config, db, fudo, horario, ingredientes, notificaciones, pagos, textos, whatsapp, zonas
+from . import carta  # después de los demás: textos y pagos se importan entre sí
 from .calculos import (POR_GPS, distancia_km, domicilio, extras_elegidos, items_del_carrito, leer_ubicacion,
                        leer_valor, plata, subtotal, total, usa_gps, zona_de)
 
@@ -57,6 +61,10 @@ PALABRAS_DE_SALUDO = {
 }
 MAX_PALABRAS_SALUDO = 8
 VOLVER = ("volver", "atras", "atrás", "categorias", "categorías")
+PEDIR_CARTA = ("carta", "ver carta", "ver la carta", "link", "enlace", "cambiar pedido", "cambiar mi pedido",
+               "editar pedido")
+PEDIR_POR_CHAT = ("chat", "aqui", "aquí", "por aqui", "por aquí", "pedir aqui", "pedir aquí", "pedir por aqui",
+                  "pedir por aquí")
 # Pedir una persona. Donde el cliente escribe texto libre, solo cuenta el mensaje exacto: "hablar con el portero"
 # es una nota para el domiciliario y "Queja" podría ser parte de una dirección
 PERSONA_EN_FRASE = re.compile(r"\b(asesora?|ayuda|reclamo|queja|humano|agente|hablar con)\b")
@@ -271,6 +279,48 @@ def _pedir_datos(negocio_id, negocio, s):
     return "¡Perfecto! ¿A nombre de quién va el pedido?", s
 
 
+TEXTO_CARTA = ("🍕 Toca *Ver la carta*, elige todo lo que quieras y dale *Enviar pedido*. "
+               "Aquí te confirmo el resto 😉\n\n¿Prefieres pedir por este chat? Escribe *chat*.")
+TEXTO_CAMBIAR = ("✏️ Toca *Ver la carta* para cambiar tu pedido: ahí está lo que ya elegiste. "
+                 "Cuando termines, dale *Enviar pedido*.")
+TEXTO_RECORDAR_CARTA = ("👆 Para pedir, toca *Ver la carta*, elige lo que quieras y dale *Enviar pedido*.\n\n"
+                        "¿Prefieres pedir por este chat? Escribe *chat*. ¿Hablar con alguien? Escribe *asesor*.")
+
+
+def _mandar_carta(negocio_id, negocio, telefono, s, texto):
+    """Pasa al paso CARTA (o se queda donde iba, si está cambiando un pedido) y arma el mensaje con el link."""
+    if not s["carrito"] or s["estado"] in carta.ELIGIENDO:
+        s["estado"] = "CARTA"
+    return carta.mensaje(texto, carta.nuevo_link(negocio_id, telefono, s))
+
+
+def recibir_carta(negocio_id, telefono, token_huella, pedido):
+    """Llegó el pedido que el cliente armó en la carta virtual (ya revisado por carta.leer_pedido).
+    Llena su carrito y sigue con lo que falta. Devuelve el mensaje para el cliente, o None si su conversación ya
+    no espera ese pedido (venció, pidió otro link o ya confirmó)."""
+    negocio = config.NEGOCIOS[negocio_id]
+
+    def procesar(s):
+        if not carta.puede_recibir(s, token_huella):
+            return None, s
+        s.update(carrito=dict(pedido["carrito"]), extras=dict(pedido["extras"]), cambios=dict(pedido["cambios"]))
+        for campo in ("categoria", "producto", "sugerida", "sugerido", "paga_con"):
+            s.pop(campo, None)
+        s["sugerencia_ofrecida"] = True  # la carta ya le mostró todo: no se le ofrece nada más
+        recibido = carta.texto_recibido(negocio, s) + "\n\n"
+        if "nombre" not in s:
+            s["estado"] = "NOMBRE"
+            return recibido + "¿A nombre de quién va el pedido?", s
+        zona = None if s.get("recoger") else zona_de(negocio, s)
+        if s.get("recoger") or (zona and s.get("direccion") and subtotal(negocio, s) >= zona["minimo"]):
+            respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)  # ya tenía todo: falta el pago
+            return recibido + str(respuesta), s
+        respuesta, s = _pedir_datos(negocio_id, negocio, s)
+        return recibido + str(respuesta), s
+
+    return _con_sesion(negocio_id, telefono, procesar)
+
+
 def _ir_a_pago(negocio_id, negocio, telefono, s):
     """Pasa a elegir el pago. Aquí se revisa si el cliente completó sus sellos (domicilio gratis): así el total
     que ve al elegir efectivo ya trae el descuento. Los sellos se gastan de verdad al confirmar (db.crear_pedido).
@@ -454,7 +504,7 @@ def _ajustar_a_cambios_del_menu(negocio_id, negocio, s):
             s[campo] = {k: v for k, v in s[campo].items() if k.isdigit() and int(k) in vigentes}
     if s.get("categoria") not in textos.categorias(negocio) or not textos.usa_categorias(negocio):
         s.pop("categoria", None)
-    if not s["carrito"] and s["estado"] not in ("MENU", "REEMPLAZO", "CANTIDAD"):
+    if not s["carrito"] and s["estado"] not in ("CARTA", "MENU", "REEMPLAZO", "CANTIDAD"):
         s["estado"] = "MENU"
         return "El menú cambió y tu pedido quedó vacío 😅 Elige de nuevo.\n\n" + _menu(negocio_id, negocio, s)
     if s["estado"] in ("REEMPLAZO", "CANTIDAD", "ADICIONES") and s["producto"] not in negocio["menu"]:
@@ -672,6 +722,12 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if calificado:
             return calificado
 
+    # "carta": un link nuevo para elegir (o cambiar lo que ya eligió, si todavía no confirma)
+    if (t in PEDIR_CARTA and s is not None and carta.activa(negocio)
+            and s["estado"] in carta.ELIGIENDO + carta.EDITABLES and (s["carrito"] or s["estado"] == "CARTA")):
+        texto_carta = TEXTO_CAMBIAR if s["carrito"] else TEXTO_CARTA
+        return _mandar_carta(negocio_id, negocio, telefono, s, texto_carta), s
+
     # "Buenas tardes" y compañía funcionan como "hola". Pero si ya está armando un pedido, no se lo borramos por
     # saludar: se le recuerda dónde va ("hola" sí empieza de nuevo, como siempre)
     saludo = t not in config.SALUDOS and es_saludo(t)
@@ -709,6 +765,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if ofrece_recoger(negocio):  # primero: ¿domicilio o recoger? (o hablar con un asesor)
             nueva["estado"] = "TIPO"
             saludo = bienvenida + texto_tipo_de_pedido(negocio)
+        elif carta.activa(negocio):  # sin "recoger": directo a la carta virtual
+            saludo = bienvenida + _mandar_carta(negocio_id, negocio, telefono, nueva, TEXTO_CARTA)
         else:
             saludo = bienvenida + _menu(negocio_id, negocio)
         # El sticker de bienvenida (si el restaurante puso uno) sale antes del saludo
@@ -733,15 +791,30 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return _repetir(negocio_id, negocio, telefono, s)
         if n == 2 or t in ("recoger", "recogerlo", "recoger en el local", "paso por el", "paso por él"):
             s["recoger"] = True
+            if carta.activa(negocio):
+                return _mandar_carta(negocio_id, negocio, telefono, s,
+                                     "🏃 ¡Listo! Lo recoges en el local, sin costo de domicilio.\n\n" + TEXTO_CARTA), s
             s["estado"] = "MENU"
             return "🏃 ¡Listo! Lo recoges en el local, sin costo de domicilio.\n\n" + _menu(negocio_id, negocio, s), s
         if n == 1 or t in ("domicilio", "a domicilio"):
+            if carta.activa(negocio):
+                return _mandar_carta(negocio_id, negocio, telefono, s,
+                                     "🛵 ¡Listo, te lo llevamos!\n\n" + TEXTO_CARTA), s
             s["estado"] = "MENU"
             return "🛵 ¡Listo, te lo llevamos! Mira lo que tenemos:\n\n" + _menu(negocio_id, negocio, s), s
         if n == 3:  # hablar con un asesor (escribir "asesor" también funciona en cualquier momento)
             return _pedir_persona(negocio_id, negocio, telefono, ahora, s)
         return ("Escribe *1* para domicilio, *2* para recoger en el local o *3* para hablar con un asesor.\n\n"
                 + texto_tipo_de_pedido(negocio)), s
+
+    if estado == "CARTA":
+        if t in ("repetir", "lo de siempre", "lo mismo"):
+            return _repetir(negocio_id, negocio, telefono, s)
+        if t in PEDIR_POR_CHAT or not carta.activa(negocio):  # prefiere tocar opciones aquí (o el dueño la apagó)
+            s["estado"] = "MENU"
+            s.pop("carta", None)
+            return "Listo, pidamos por aquí 🙂\n\n" + _menu(negocio_id, negocio, s), s
+        return _mandar_carta(negocio_id, negocio, telefono, s, TEXTO_RECORDAR_CARTA), s
 
     if estado == "MENU":
         if t in ("repetir", "lo de siempre", "lo mismo"):

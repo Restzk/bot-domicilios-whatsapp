@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Carta · {{ negocio.nombre }}</title>
+<style>
+  :root {
+    --fondo: #f6f3ee; --tarjeta: #ffffff; --texto: #1f1b16; --suave: #6b635a; --borde: #e7e0d6;
+    --acento: #c8371d; --acento-texto: #ffffff; --acento-suave: #fbe7e2; --ok: #1f9d55; --sombra: 0 8px 30px rgba(0,0,0,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #17140f; --tarjeta: #221e18; --texto: #f3eee7; --suave: #b2a89b; --borde: #3a332a;
+      --acento: #ff6a4d; --acento-texto: #1a0f0c; --acento-suave: #3b211b; --ok: #34c477; --sombra: 0 8px 30px rgba(0,0,0,.5);
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--fondo); color: var(--texto);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom: 110px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .envoltura { max-width: 640px; margin: 0 auto; }
+
+  header { padding: 22px 16px 10px; }
+  header h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
+  header p { margin: 6px 0 0; color: var(--suave); font-size: .95rem; }
+
+  nav { position: sticky; top: 0; z-index: 5; background: var(--fondo); border-bottom: 1px solid var(--borde); }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 16px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; border: 1px solid var(--borde); background: var(--tarjeta); border-radius: 999px;
+          padding: 7px 14px; font-size: .9rem; white-space: nowrap; }
+  .chip.activo { background: var(--texto); color: var(--fondo); border-color: var(--texto); }
+
+  section { padding: 6px 16px 4px; scroll-margin-top: 60px; }
+  section h2 { font-size: 1.1rem; margin: 18px 0 10px; }
+  .producto { display: flex; gap: 12px; align-items: center; background: var(--tarjeta); border: 1px solid var(--borde);
+              border-radius: 14px; padding: 12px 12px 12px 14px; margin-bottom: 10px; }
+  .producto.lleva { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento) inset; }
+  .producto.agotado { opacity: .5; }
+  .info { flex: 1; min-width: 0; }
+  .nombre { font-weight: 650; }
+  .desc { color: var(--suave); font-size: .88rem; margin-top: 2px; }
+  .nota { font-size: .82rem; margin-top: 4px; color: var(--acento); }
+  .elegidas { font-size: .82rem; margin-top: 4px; color: var(--suave); }
+  .precio { font-weight: 600; margin-top: 4px; }
+  .etiqueta { display: inline-block; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+              background: var(--borde); color: var(--suave); margin-top: 4px; }
+
+  .agregar { flex: none; border: 0; background: var(--acento); color: var(--acento-texto); font-weight: 700;
+             border-radius: 10px; padding: 9px 14px; min-width: 92px; }
+  .agregar:disabled { background: var(--borde); color: var(--suave); }
+  .contador { flex: none; display: flex; align-items: center; gap: 2px; background: var(--acento-suave); border-radius: 10px; }
+  .contador button { width: 38px; height: 38px; border: 0; background: transparent; font-size: 1.3rem; font-weight: 700; color: var(--acento); }
+  .contador span { min-width: 22px; text-align: center; font-weight: 700; }
+  .editar { display: block; border: 0; background: none; padding: 4px 0 0; color: var(--acento); font-size: .85rem; font-weight: 600; }
+
+  .barra { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+           background: linear-gradient(to top, var(--fondo) 70%, transparent); }
+  .barra button { display: flex; justify-content: space-between; align-items: center; width: 100%; max-width: 608px; margin: 0 auto;
+                  border: 0; border-radius: 14px; padding: 15px 18px; background: var(--acento); color: var(--acento-texto);
+                  font-weight: 700; font-size: 1.02rem; box-shadow: var(--sombra); }
+  .barra button:disabled { background: var(--borde); color: var(--suave); box-shadow: none; }
+  .burbuja { background: rgba(255,255,255,.25); border-radius: 8px; padding: 1px 8px; margin-right: 8px; }
+
+  .velo { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); display: none; }
+  .velo.abierto { display: block; }
+  .hoja { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 88vh; overflow-y: auto;
+          background: var(--tarjeta); border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+          transform: translateY(105%); transition: transform .22s ease; max-width: 640px; margin: 0 auto; }
+  .hoja.abierto { transform: none; }
+  .hoja h3 { margin: 0 0 4px; font-size: 1.2rem; }
+  .hoja .sub { color: var(--suave); font-size: .9rem; margin: 0 0 12px; }
+  .opcion { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--borde); }
+  .opcion input { width: 22px; height: 22px; accent-color: var(--acento); }
+  .opcion span { flex: 1; }
+  .fila { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
+  .principal { flex: 1; border: 0; border-radius: 12px; padding: 14px; background: var(--acento); color: var(--acento-texto); font-weight: 700; }
+  .principal:disabled { opacity: .6; }
+  .secundario { border: 1px solid var(--borde); border-radius: 12px; padding: 13px 16px; background: transparent; }
+  .linea { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--borde); }
+  .linea .cuanto { font-weight: 700; min-width: 30px; }
+  .linea .que { flex: 1; }
+  .linea .que small { display: block; color: var(--suave); }
+  .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 1.1rem; padding: 14px 0 4px; }
+  .aclara { color: var(--suave); font-size: .88rem; margin: 0; }
+  .error { background: var(--acento-suave); color: var(--acento); border-radius: 10px; padding: 10px 12px; margin-top: 12px; display: none; }
+
+  .listo { display: none; min-height: 100vh; place-items: center; padding: 24px 16px; text-align: center; }
+  .listo.abierto { display: grid; }
+  .listo .caja { max-width: 420px; }
+  .listo .icono { font-size: 3.2rem; }
+  .listo h2 { margin: 8px 0; }
+  .listo p { color: var(--suave); }
+  .verde { display: block; margin-top: 18px; background: var(--ok); color: #fff; text-decoration: none; font-weight: 700; padding: 15px; border-radius: 12px; }
+</style>
+</head>
+<body>
+<div id="carta" class="envoltura">
+  <header>
+    <h1>{{ negocio.emoji or "🍽️" }} {{ negocio.nombre }}</h1>
+    <p>Elige lo que quieras y toca <strong>Revisar pedido</strong>. El resto te lo pregunto por WhatsApp.</p>
+  </header>
+  <nav><div class="chips" id="chips"></div></nav>
+  <main id="secciones"></main>
+</div>
+
+<div class="barra" id="barra"><button id="revisar" disabled><span><span class="burbuja" id="unidades">0</span>Revisar pedido</span><span id="total-barra">$0</span></button></div>
+
+<div class="velo" id="velo"></div>
+
+<div class="hoja" id="hoja-opciones" role="dialog" aria-modal="true" aria-labelledby="op-titulo">
+  <h3 id="op-titulo"></h3>
+  <p class="sub" id="op-sub"></p>
+  <div id="op-lista"></div>
+  <div class="fila">
+    <button class="secundario" id="op-cancelar">Cancelar</button>
+    <button class="principal" id="op-listo">Agregar</button>
+  </div>
+</div>
+
+<div class="hoja" id="hoja-resumen" role="dialog" aria-modal="true" aria-labelledby="re-titulo">
+  <h3 id="re-titulo">Tu pedido</h3>
+  <div id="re-lista"></div>
+  <div class="total"><span>Subtotal</span><span id="re-total"></span></div>
+  <p class="aclara" id="re-aclara"></p>
+  <div class="error" id="re-error"></div>
+  <div class="fila">
+    <button class="secundario" id="re-seguir">Seguir eligiendo</button>
+    <button class="principal" id="re-enviar">Enviar pedido</button>
+  </div>
+</div>
+
+<div class="listo" id="listo">
+  <div class="caja">
+    <div class="icono">✅</div>
+    <h2>¡Pedido enviado!</h2>
+    <p>Vuelve a WhatsApp: ahí te pido tu nombre y la dirección para terminar.</p>
+    <a class="verde" id="volver" href="#" hidden>Volver a WhatsApp</a>
+  </div>
+</div>
+
+<script type="application/json" id="datos">{{ datos|tojson }}</script>
+<script nonce="{{ nonce }}">
+(function () {
+  "use strict";
+  var datos = JSON.parse(document.getElementById("datos").textContent);
+  var volver = {{ (volver or "")|tojson }};
+  var productos = {};
+  datos.secciones.forEach(function (sec) { sec.productos.forEach(function (p) { productos[p.num] = p; }); });
+
+  // Lo que lleva: {num: {cantidad, adiciones: [índices]}}. Arranca con lo que ya había elegido (si está cambiando)
+  var pedido = {};
+  datos.carrito.forEach(function (l) {
+    if (productos[l.num] && !productos[l.num].agotado) pedido[l.num] = {cantidad: l.cantidad, adiciones: l.adiciones.slice()};
+  });
+
+  function plata(v) { return "$" + Math.round(v).toLocaleString("es-CO"); }
+  function el(tag, clase, texto) {
+    var e = document.createElement(tag);
+    if (clase) e.className = clase;
+    if (texto != null) e.textContent = texto;
+    return e;
+  }
+  // Igual que el bot: las N adiciones más caras quedan incluidas ($0)
+  function precioAdiciones(p, indices) {
+    var precios = indices.map(function (i) { return p.adiciones[i].precio; }).sort(function (a, b) { return b - a; });
+    return precios.slice(p.incluidas || 0).reduce(function (a, b) { return a + b; }, 0);
+  }
+  function precioUnidad(num) { var p = productos[num]; return p.precio + precioAdiciones(p, pedido[num].adiciones); }
+  function nombresAdiciones(num) {
+    var p = productos[num];
+    return pedido[num].adiciones.map(function (i) { return p.adiciones[i].nombre; }).join(", ");
+  }
+
+  // ------------------------------------------------ la carta
+  var chips = document.getElementById("chips"), secciones = document.getElementById("secciones");
+  var tarjetas = {};
+  datos.secciones.forEach(function (sec, i) {
+    var id = "sec-" + i;
+    var chip = el("button", "chip", sec.nombre);
+    chip.type = "button";
+    chip.addEventListener("click", function () { document.getElementById(id).scrollIntoView(); });
+    chips.appendChild(chip);
+    var s = el("section");
+    s.id = id;
+    s.appendChild(el("h2", null, sec.nombre));
+    sec.productos.forEach(function (p) {
+      var t = el("div", "producto" + (p.agotado ? " agotado" : ""));
+      var info = el("div", "info");
+      info.appendChild(el("div", "nombre", p.nombre));
+      if (p.descripcion) info.appendChild(el("div", "desc", p.descripcion));
+      if (p.cambio && !p.agotado) info.appendChild(el("div", "nota", "Hoy sale " + p.cambio));
+      info.appendChild(el("div", "precio", plata(p.precio)));
+      if (p.agotado) info.appendChild(el("span", "etiqueta", "Agotado"));
+      var elegidas = el("div", "elegidas");
+      info.appendChild(elegidas);
+      var editar = null;
+      if (p.adiciones.length && !p.agotado) {
+        editar = el("button", "editar", "Cambiar opciones");
+        editar.type = "button";
+        editar.addEventListener("click", function () { abrirOpciones(p.num, false); });
+        info.appendChild(editar);
+      }
+      var control = el("div");
+      t.appendChild(info);
+      t.appendChild(control);
+      s.appendChild(t);
+      tarjetas[p.num] = {tarjeta: t, control: control, elegidas: elegidas, editar: editar};
+    });
+    secciones.appendChild(s);
+  });
+
+  function pintarProducto(num) {
+    var p = productos[num], c = tarjetas[num], l = pedido[num];
+    c.control.textContent = "";
+    c.tarjeta.classList.toggle("lleva", !!l);
+    if (c.editar) c.editar.hidden = !l;
+    c.elegidas.textContent = l && l.adiciones.length ? "Con: " + nombresAdiciones(num) : "";
+    if (!l) {
+      var b = el("button", "agregar", p.agotado ? "Agotado" : "Agregar");
+      b.type = "button";
+      b.disabled = p.agotado;
+      b.addEventListener("click", function () {
+        if (p.adiciones.length) abrirOpciones(num, true);
+        else { pedido[num] = {cantidad: 1, adiciones: []}; cambio(num); }
+      });
+      c.control.appendChild(b);
+      return;
+    }
+    var cont = el("div", "contador");
+    var menos = el("button", null, "−"), mas = el("button", null, "+");
+    menos.type = mas.type = "button";
+    menos.setAttribute("aria-label", "Quitar uno");
+    mas.setAttribute("aria-label", "Agregar uno");
+    menos.addEventListener("click", function () {
+      if (l.cantidad <= 1) delete pedido[num]; else l.cantidad -= 1;
+      cambio(num);
+    });
+    mas.addEventListener("click", function () { if (l.cantidad < datos.maximo) { l.cantidad += 1; cambio(num); } });
+    mas.disabled = l.cantidad >= datos.maximo;
+    cont.appendChild(menos);
+    cont.appendChild(el("span", null, String(l.cantidad)));
+    cont.appendChild(mas);
+    c.control.appendChild(cont);
+  }
+
+  var revisar = document.getElementById("revisar");
+  function subtotal() {
+    return Object.keys(pedido).reduce(function (a, n) { return a + precioUnidad(n) * pedido[n].cantidad; }, 0);
+  }
+  function pintarBarra() {
+    var unidades = Object.keys(pedido).reduce(function (a, n) { return a + pedido[n].cantidad; }, 0);
+    document.getElementById("unidades").textContent = unidades;
+    document.getElementById("total-barra").textContent = plata(subtotal());
+    revisar.disabled = unidades === 0;
+  }
+  function cambio(num) { pintarProducto(num); pintarBarra(); }
+  Object.keys(productos).forEach(pintarProducto);
+  pintarBarra();
+
+  // El chip de la sección que se está viendo queda marcado
+  if ("IntersectionObserver" in window) {
+    var botones = chips.querySelectorAll(".chip");
+    var obs = new IntersectionObserver(function (entradas) {
+      entradas.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var i = Number(e.target.id.slice(4));
+        botones.forEach(function (b, j) { b.classList.toggle("activo", i === j); });
+        botones[i].scrollIntoView({block: "nearest", inline: "center"});
+      });
+    }, {rootMargin: "-70px 0px -70% 0px"});
+    secciones.querySelectorAll("section").forEach(function (s) { obs.observe(s); });
+  }
+
+  // ------------------------------------------------ hojas
+  var velo = document.getElementById("velo"), abierta = null;
+  function abrir(hoja) { cerrar(); abierta = hoja; velo.classList.add("abierto"); hoja.classList.add("abierto"); }
+  function cerrar() { if (abierta) abierta.classList.remove("abierto"); abierta = null; velo.classList.remove("abierto"); }
+  velo.addEventListener("click", cerrar);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") cerrar(); });
+
+  // Opciones (adiciones) de un producto: las mismas para todas sus unidades
+  var opNum = null, opNuevo = false;
+  function abrirOpciones(num, nuevo) {
+    var p = productos[num];
+    opNum = num; opNuevo = nuevo;
+    document.getElementById("op-titulo").textContent = p.nombre;
+    var sub = "Elige las que quieras (opcional).";
+    if (p.incluidas) sub = "Incluye " + p.incluidas + (p.incluidas === 1 ? " opción" : " opciones") + " sin costo. " + sub;
+    if (!nuevo && pedido[num].cantidad > 1) sub += " Aplican a las " + pedido[num].cantidad + " unidades.";
+    document.getElementById("op-sub").textContent = sub;
+    var lista = document.getElementById("op-lista");
+    lista.textContent = "";
+    var ya = nuevo ? [] : pedido[num].adiciones;
+    p.adiciones.forEach(function (a, i) {
+      var fila = el("label", "opcion");
+      var caja = document.createElement("input");
+      caja.type = "checkbox";
+      caja.value = i;
+      caja.checked = ya.indexOf(i) >= 0;
+      fila.appendChild(caja);
+      fila.appendChild(el("span", null, a.nombre));
+      fila.appendChild(el("strong", null, a.precio ? "+" + plata(a.precio) : "Gratis"));
+      lista.appendChild(fila);
+    });
+    document.getElementById("op-listo").textContent = nuevo ? "Agregar" : "Listo";
+    abrir(document.getElementById("hoja-opciones"));
+  }
+  document.getElementById("op-cancelar").addEventListener("click", cerrar);
+  document.getElementById("op-listo").addEventListener("click", function () {
+    var elegidas = [];
+    document.querySelectorAll("#op-lista input:checked").forEach(function (c) { elegidas.push(Number(c.value)); });
+    if (opNuevo) pedido[opNum] = {cantidad: 1, adiciones: elegidas};
+    else pedido[opNum].adiciones = elegidas;
+    cerrar();
+    cambio(opNum);
+  });
+
+  // Revisar y enviar
+  var error = document.getElementById("re-error"), enviarBtn = document.getElementById("re-enviar");
+  revisar.addEventListener("click", function () {
+    var lista = document.getElementById("re-lista");
+    lista.textContent = "";
+    Object.keys(pedido).forEach(function (n) {
+      var l = pedido[n], fila = el("div", "linea");
+      fila.appendChild(el("span", "cuanto", l.cantidad + "×"));
+      var que = el("span", "que", productos[n].completo);
+      if (l.adiciones.length) que.appendChild(el("small", null, "Con: " + nombresAdiciones(n)));
+      fila.appendChild(que);
+      fila.appendChild(el("strong", null, plata(precioUnidad(n) * l.cantidad)));
+      lista.appendChild(fila);
+    });
+    document.getElementById("re-total").textContent = plata(subtotal());
+    document.getElementById("re-aclara").textContent = datos.recoger
+      ? "Lo recoges en el local: no pagas domicilio."
+      : "El domicilio se suma cuando me digas tu barrio, en WhatsApp.";
+    error.style.display = "none";
+    abrir(document.getElementById("hoja-resumen"));
+  });
+  document.getElementById("re-seguir").addEventListener("click", cerrar);
+
+  enviarBtn.addEventListener("click", function () {
+    var items = Object.keys(pedido).map(function (n) {
+      return {num: Number(n), cantidad: pedido[n].cantidad, adiciones: pedido[n].adiciones};
+    });
+    enviarBtn.disabled = true;
+    enviarBtn.textContent = "Enviando…";
+    error.style.display = "none";
+    fetch(window.location.pathname, {
+      method: "POST", headers: {"Content-Type": "application/json"}, credentials: "omit",
+      body: JSON.stringify({items: items})
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return {ok: r.ok, j: j}; });
+    }).then(function (res) {
+      if (!res.ok || !res.j.ok) throw new Error(res.j.error || "No pudimos enviar tu pedido. Inténtalo de nuevo.");
+      cerrar();
+      document.getElementById("carta").hidden = true;
+      document.getElementById("barra").hidden = true;
+      var link = res.j.volver || volver;
+      if (link) { var a = document.getElementById("volver"); a.href = link; a.hidden = false; }
+      document.getElementById("listo").classList.add("abierto");
+      window.scrollTo(0, 0);
+    }).catch(function (e) {
+      error.textContent = e.message || "No pudimos enviar tu pedido. Revisa tu conexión e inténtalo de nuevo.";
+      error.style.display = "block";
+      enviarBtn.disabled = false;
+      enviarBtn.textContent = "Enviar pedido";
+    });
+  });
+})();
+</script>
+</body>
+</html>

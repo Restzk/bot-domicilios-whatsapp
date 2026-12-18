@@ -285,6 +285,7 @@ python admin.py importar pizzeria-sol sol.json           (opcional) aplicar un J
 
 ```
 python demo.py
+python demo.py --bambinos   # con la carta, los barrios y el nombre de Bambino's
 ```
 
 Abre `http://127.0.0.1:5000/demo` con dos celulares con apariencia de WhatsApp: el del **cliente** (pide, manda
@@ -313,6 +314,23 @@ estos comandos, que actúan sobre el último pedido con link:
 
 Repite `$pagar` para ver que un aviso duplicado no avisa dos veces a cocina.
 
+## Carta virtual (pedir en una página, sin tocar opción por opción)
+
+Con la carta prendida, después de *¿domicilio o recoger?* el bot manda un botón **Ver la carta**. El cliente abre
+una página con todo el menú por secciones, elige productos, cantidades y adiciones, toca **Enviar pedido** y vuelve a
+WhatsApp, donde el bot le muestra su pedido y le pide el nombre, el barrio, la dirección y el pago (como siempre).
+
+- Se prende en el panel → **Negocio** → **🍕 Carta virtual**. Ahí también va el número del bot (con el 57) para el
+  botón *Volver a WhatsApp*.
+- Necesita `URL_PUBLICA` en el servidor (ej: `https://bot-domicilios-whatsapp.onrender.com`). Sin ella, el bot sigue
+  pidiendo por el chat.
+- Cada link es solo de ese cliente, dura 2 horas y deja de servir si pide otro o ya confirmó. En la base solo se
+  guarda una huella del link, nunca el link.
+- La página nunca pone precios: el bot revisa todo (productos, agotados, cantidades, adiciones) y calcula con el menú.
+- El cliente puede escribir **chat** para pedir por el chat como antes, o **carta** para cambiar su pedido antes de
+  confirmar.
+- Probarla con la carta de Bambino's: `python demo.py --bambinos` (abre la demo; el link "Ver la carta" abre la página).
+
 ## Variables de entorno
 
 Copia `.env.example` como `.env` y llénalo (en el hosting se ponen como variables de entorno).
@@ -330,6 +348,7 @@ Copia `.env.example` como `.env` y llénalo (en el hosting se ponen como variabl
 | `RESPALDOS_DIR` / `RESPALDOS_A_GUARDAR` | carpeta de las copias de seguridad (por defecto `respaldos/`) y cuántas guardar (14) |
 | `RESPALDO_HORA` / `ZONA_HORARIA` | desde qué hora se hace la copia diaria (por defecto `4`) y en qué zona horaria (`America/Bogota`) |
 | `SITIO_ARCHIVO` | datos de la página pública del restaurante (`/`) y su política de privacidad (`/privacidad`), que Meta pide como sitio web y para poner la App en modo Activo. Por defecto `sitio.json`; sin el archivo, las dos páginas no existen |
+| `URL_PUBLICA` | dirección https del bot (ej: `https://bot-domicilios-whatsapp.onrender.com`), para los links de la carta virtual. Sin ella la carta queda apagada |
 | `TAREAS_AUTOMATICAS` | `1` (por defecto): copia diaria y vencimiento de links en segundo plano. `0` las apaga |
 | `<PREFIJO>_WOMPI_PUBLIC` / `_INTEGRITY` / `_EVENTS` | llaves de Wompi de cada negocio (ej: `DONMARIO_WOMPI_PUBLIC`) |
 | `<PREFIJO>_FUDO_KEY` / `_FUDO_SECRET` | llaves de la API de Fudo de cada negocio (Plan Pro). Sin ellas, Fudo queda apagado |

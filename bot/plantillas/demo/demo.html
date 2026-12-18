@@ -63,7 +63,7 @@
   form.escribir .adjunto { background: transparent; color: var(--suave); width: 34px; }
   form.escribir button:disabled { opacity: .5; cursor: default; }
   .burbuja .abrir-lista { display: block; width: calc(100% + 18px); margin: 6px -9px -4px; padding: 9px; border: 0; border-top: 1px solid var(--borde);
-    background: none; color: #027eb5; font: inherit; font-weight: 600; cursor: pointer; }
+    background: none; color: #027eb5; font: inherit; font-weight: 600; cursor: pointer; text-align: center; text-decoration: none; }
   @media (prefers-color-scheme: dark) { .burbuja .abrir-lista { color: #53bdeb; } }
   .celular { position: relative; }
   .fondo-lista { position: absolute; inset: 0; display: flex; align-items: flex-end; background: rgba(11,20,26,.45); z-index: 2; }
@@ -150,7 +150,7 @@
 <script>
 (() => {
   const SUGERENCIAS = {
-    cliente: ["hola", "0", "si", "no", "exacto", "repetir", "estado", "cupon BIENVENIDA", "programar 8 pm", "5", "asesor", "borrar mis datos"],
+    cliente: ["hola", "carta", "chat", "0", "si", "no", "exacto", "repetir", "estado", "cupon BIENVENIDA", "programar 8 pm", "5", "asesor", "borrar mis datos"],
     dueno: ["pedidos", "salio 1", "entregado 1", "resumen", "reporte", "zonas", "cerrar zona 2", "abrir zona 2", "ayuda", "pausa", "reanudar", "menu"],
   };
   let ultimo = 0;
@@ -198,6 +198,15 @@
       abrir.textContent = "☰ " + boton;
       abrir.addEventListener("click", () => abrirLista(m.chat, m.filas, boton));
       div.appendChild(abrir);
+    }
+    if (m.enlace && /^https?:\/\//.test(m.enlace.url)) {  // el botón "Ver la carta" de WhatsApp: abre el link
+      const ir = document.createElement("a");
+      ir.className = "abrir-lista";
+      ir.href = m.enlace.url;
+      ir.target = "_blank";
+      ir.rel = "noopener noreferrer";
+      ir.textContent = "🔗 " + m.enlace.texto;
+      div.appendChild(ir);
     }
     chat.appendChild(div);
     chat.scrollTop = chat.scrollHeight;
