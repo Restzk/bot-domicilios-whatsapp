@@ -386,7 +386,10 @@
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { return {ok: r.ok, j: j}; });
     }).then(function (res) {
-      if (!res.ok || !res.j.ok) throw new Error(res.j.error || "No pudimos enviar tu pedido. Inténtalo de nuevo.");
+      if (!res.ok || !res.j.ok) {
+        if (res.j.volver) { var v = document.getElementById("volver"); v.href = res.j.volver; v.hidden = false; }
+        throw new Error(res.j.error || "No pudimos enviar tu pedido. Inténtalo de nuevo.");
+      }
       cerrar();
       document.getElementById("carta").hidden = true;
       document.getElementById("barra").hidden = true;

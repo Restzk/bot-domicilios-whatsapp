@@ -126,8 +126,8 @@ def lista_de_grupos(negocio, encabezado):
     """La lista "Ver barrios": un grupo por letras (A – B, C, ...)."""
     filas = [fila(f"lista:barrios:{i}", etiqueta, f"{len(nums)} barrios") for i, (etiqueta, nums)
              in enumerate(grupos(negocio), start=1)][:MAX_FILAS]
-    return ConLista(encabezado, f"{encabezado}\n\nO toca *Ver barrios* para verlos por letra.", filas,
-                    boton="Ver barrios")
+    cuerpo = encabezado if "Ver barrios" in encabezado else f"{encabezado}\n\nO toca *Ver barrios* para verlos por letra."
+    return ConLista(encabezado, cuerpo, filas, boton="Ver barrios")
 
 
 def lista_de_grupo(negocio_id, negocio, indice, momento, pagina=1):

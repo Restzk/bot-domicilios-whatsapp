@@ -281,9 +281,8 @@ def _elegir_zona(negocio_id, negocio, n, ahora, s, telefono=None):
         s["zona"] = n
         nota = f"\nℹ️ {zona['nota']}" if zona.get("nota") else ""
         minimo = f" (pedido mínimo {plata(zona['minimo'])})" if zona["minimo"] else ""
-        return _mandar_carta(negocio_id, negocio, telefono, s,
-                             f"✅ Entregamos en *{zona['nombre']}*: domicilio {plata(zona['costo'])}{minimo}.{nota}"
-                             f"\n\n{TEXTO_CARTA}"), s
+        return _carta_o_menu(negocio_id, negocio, telefono, s,
+                             f"✅ Entregamos en *{zona['nombre']}*: domicilio {plata(zona['costo'])}{minimo}.{nota}"), s
     sub = subtotal(negocio, s)
     if sub < zona["minimo"]:
         return (f"Para {zona['nombre']} el pedido mínimo es {plata(zona['minimo'])} y llevas {plata(sub)}.\n"
@@ -300,6 +299,8 @@ def _pedir_datos(negocio_id, negocio, s):
     if "nombre" in s:  # volvió a agregar productos, o repitió un pedido: ya tenemos su nombre
         if s.get("recoger"):  # sin domicilio no se miran los sellos, así que el teléfono no hace falta
             return _ir_a_pago(negocio_id, negocio, None, s)
+        if s.get("carta_primero"):  # dijo su barrio antes de la carta y luego pidió por el chat
+            return _seguir_con_la_entrega(negocio_id, negocio, None, s)
         s["estado"] = "ZONA"
         return _texto_zonas(negocio_id, negocio), s
     s["estado"] = "NOMBRE"
@@ -325,6 +326,39 @@ def _despues_de_la_direccion(negocio_id, negocio, telefono, s):
         s["estado"] = "NOMBRE"
         return "📝 ¿A nombre de quién va el pedido?", s
     return _ir_a_pago(negocio_id, negocio, telefono, s)
+
+
+def _carta_o_menu(negocio_id, negocio, telefono, s, aviso):
+    """Ya dijo cómo lo quiere (barrio o recoger): le llega la carta. Si el dueño la apagó mientras tanto, se sigue
+    por el chat como siempre (un link a una carta apagada no le serviría)."""
+    if carta.activa(negocio):
+        return _mandar_carta(negocio_id, negocio, telefono, s, f"{aviso}\n\n{TEXTO_CARTA}")
+    s.pop("carta_primero", None)
+    s["estado"] = "MENU"
+    return f"{aviso}\n\nMira lo que tenemos:\n\n" + _menu(negocio_id, negocio, s)
+
+
+def _seguir_con_la_entrega(negocio_id, negocio, telefono, s, ahora=None):
+    """A domicilio, después de elegir (o de dar el nombre): si ya dijo su barrio (p. ej. antes de la carta), no se le
+    vuelve a preguntar; se revisa que siga abierto y que alcance el mínimo, y sigue la dirección."""
+    zona = zona_de(negocio, s) if "zona" in s else None
+    if zona:
+        abierta = zonas.disponible(negocio_id, negocio, s["zona"], _momento_de_entrega(negocio, s, ahora),
+                                   s.get("km"))[0]
+        sub = subtotal(negocio, s)
+        if abierta and sub >= zona["minimo"]:
+            if s.get("direccion"):
+                return _despues_de_la_direccion(negocio_id, negocio, telefono, s)
+            s["estado"] = "DIRECCION"
+            return f"🛵 Domicilio a {zona['nombre']}.\n📍 ¿Cuál es tu dirección? (calle, número y alguna referencia)", s
+        s.pop("zona", None)
+        s["estado"] = "ZONA"
+        motivo = (f"Para {zona['nombre']} el pedido mínimo es {plata(zona['minimo'])} y llevas {plata(sub)}. "
+                  "Escribe *agregar* para sumar más productos, o elige otra opción." if abierta
+                  else f"😔 Ya no estamos entregando en {zona['nombre']}. Elige otra opción.")
+        return motivo + "\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
+    s["estado"] = "ZONA"
+    return _texto_zonas(negocio_id, negocio, ahora), s
 
 
 def _mandar_carta(negocio_id, negocio, telefono, s, texto):
@@ -791,6 +825,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             return calificado
 
     # "carta": un link nuevo para elegir (o cambiar lo que ya eligió, si todavía no confirma)
+    if t in PEDIR_CARTA and s is not None and s["estado"] == "ZONA" and _antes_de_la_carta(s):
+        return "📍 Primero dime dónde estás y enseguida te mando la carta.\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
     if (t in PEDIR_CARTA and s is not None and carta.activa(negocio)
             and s["estado"] in carta.ELIGIENDO + carta.EDITABLES and (s["carrito"] or s["estado"] == "CARTA")):
         texto_carta = TEXTO_CAMBIAR if s["carrito"] else TEXTO_CARTA
@@ -994,6 +1030,9 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
         if s.get("recoger") or (s.get("direccion") and zona_de(negocio, s)):  # ya tiene todo: falta el pago
             respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
             return f"¡Mucho gusto, {s['nombre']}! 😊\n\n" + respuesta, s
+        if s.get("carta_primero"):  # ya dijo su barrio antes de la carta: no se le vuelve a preguntar
+            respuesta, s = _seguir_con_la_entrega(negocio_id, negocio, telefono, s, ahora)
+            return f"¡Mucho gusto, {s['nombre']}! 😊\n\n" + str(respuesta), s
         s["estado"] = "ZONA"
         return f"¡Mucho gusto, {s['nombre']}! 😊\n\n" + _texto_zonas(negocio_id, negocio, ahora), s
 
@@ -1006,8 +1045,8 @@ def _procesar(negocio_id, negocio, telefono, texto, ahora, s):
             s["recoger"] = True
             s.pop("zona", None)
             if _antes_de_la_carta(s):
-                return _mandar_carta(negocio_id, negocio, telefono, s,
-                                     "🏃 ¡Listo! Lo recoges en el local, sin costo de domicilio.\n\n" + TEXTO_CARTA), s
+                return _carta_o_menu(negocio_id, negocio, telefono, s,
+                                     "🏃 ¡Listo! Lo recoges en el local, sin costo de domicilio."), s
             respuesta, s = _ir_a_pago(negocio_id, negocio, telefono, s)
             return "🏃 ¡Listo! Lo recoges en el local, sin domicilio.\n\n" + respuesta, s
         toque_zona = ZONA_DE_LISTA.fullmatch(t)
@@ -1250,9 +1289,8 @@ def _cobrar_por_distancia(negocio_id, negocio, telefono, direccion, s):
         if len(direccion) >= 6:
             s["direccion"] = direccion
         minimo = f" (pedido mínimo {plata(tramo['minimo'])})" if tramo["minimo"] else ""
-        return _mandar_carta(negocio_id, negocio, telefono, s,
-                             f"📍 Estás a {zonas.km_texto(km)} del local: domicilio *{plata(tramo['costo'])}*{minimo}."
-                             f"\n\n{TEXTO_CARTA}"), s
+        return _carta_o_menu(negocio_id, negocio, telefono, s,
+                             f"📍 Estás a {zonas.km_texto(km)} del local: domicilio *{plata(tramo['costo'])}*{minimo}."), s
     sub = subtotal(negocio, s)
     if sub < tramo["minimo"]:
         s.pop("zona", None)

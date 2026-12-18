@@ -193,12 +193,23 @@ MAX_FALLOS_IP = 30
 MAX_ENVIOS_LINK = 20
 
 
+LINK_NUEVO = "Escríbenos “carta” por WhatsApp y te mandamos uno nuevo (lo que ya elegiste no se pierde)."
+YA_RECIBIDO = "Ya recibimos tu pedido. Sigue en WhatsApp para terminarlo; si quieres cambiar algo, escribe “carta”."
+
+
+def _ip_confiable():
+    """La IP del visitante solo sirve si el servidor sabe leerla detrás del proxy (PROXIES_CONFIABLES en Render).
+    Sin eso, todos se verían con la IP del proxy y un límite por IP bloquearía la carta para todo el mundo."""
+    return os.environ.get("PROXIES_CONFIABLES", "0") not in ("", "0")
+
+
 def _bloqueado():
-    return db.intentos_fallidos(f"carta:{request.remote_addr}", VENTANA) >= MAX_FALLOS_IP
+    return _ip_confiable() and db.intentos_fallidos(f"carta:{request.remote_addr}", VENTANA) >= MAX_FALLOS_IP
 
 
 def _fallo():
-    db.registrar_intento_fallido(f"carta:{request.remote_addr}")
+    if _ip_confiable():
+        db.registrar_intento_fallido(f"carta:{request.remote_addr}")
 
 
 def _buscar(token):
@@ -251,19 +262,19 @@ def ver(token):
     if encontrado is None:
         _fallo()
         return render_template("carta/aviso.html", titulo="Este link ya venció",
-                               texto="Escríbenos “hola” por WhatsApp y te mandamos uno nuevo.", negocio=None), 410
+                               texto=LINK_NUEVO, negocio=None), 410
     negocio_id, negocio, telefono, s, token_huella = encontrado
     if s is not None and s.get("carta_usada") == token_huella:  # ya lo usó: es de un solo uso
         return render_template("carta/aviso.html", titulo="Ya recibimos tu pedido", negocio=negocio,
-                               texto="Sigue en WhatsApp para terminarlo. Si quieres cambiar algo, escribe “carta”.",
+                               texto=YA_RECIBIDO,
                                volver=_volver(negocio))
     if s is None or s.get("carta") != token_huella:
         return render_template("carta/aviso.html", titulo="Este link ya venció", negocio=negocio,
-                               texto="Escríbenos “hola” por WhatsApp y te mandamos uno nuevo.",
+                               texto=LINK_NUEVO,
                                volver=_volver(negocio)), 410
     if not puede_recibir(s, token_huella):
         return render_template("carta/aviso.html", titulo="Ya recibimos tu pedido", negocio=negocio,
-                               texto="Sigue en WhatsApp para terminarlo.", volver=_volver(negocio))
+                               texto=YA_RECIBIDO, volver=_volver(negocio))
     return render_template("carta/carta.html", negocio=negocio, datos=datos_de_la_carta(negocio_id, negocio, s),
                            volver=_volver(negocio), nonce=g.nonce)
 
@@ -281,10 +292,14 @@ def enviar(token):
     if _bloqueado():
         return jsonify(error="Demasiados intentos. Espera unos minutos e inténtalo de nuevo."), 429
     encontrado = _buscar(token)
-    if encontrado is None or not puede_recibir(encontrado[3], encontrado[4]):
+    if encontrado is None:
         _fallo()
-        return jsonify(error="Este link ya venció. Escríbenos “hola” por WhatsApp y te mandamos uno nuevo."), 410
+        return jsonify(error="Este link ya venció. " + LINK_NUEVO), 410
     negocio_id, negocio, telefono, s, token_huella = encontrado
+    if s is not None and s.get("carta_usada") == token_huella:  # lo envió dos veces (o volvió atrás)
+        return jsonify(error=YA_RECIBIDO, volver=_volver(negocio)), 409
+    if not puede_recibir(s, token_huella):
+        return jsonify(error="Este link ya venció. " + LINK_NUEVO), 410
     envios = f"carta-envio:{token_huella}"
     if db.intentos_fallidos(envios, VENTANA) >= MAX_ENVIOS_LINK:
         return jsonify(error="Demasiados intentos con este link. Escríbenos “carta” por WhatsApp."), 429
